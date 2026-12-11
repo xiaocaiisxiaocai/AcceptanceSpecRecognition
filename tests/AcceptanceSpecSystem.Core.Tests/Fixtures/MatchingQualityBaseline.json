@@ -1,0 +1,5 @@
+{
+  "后端默认配置 · 无 LLM": { "maxMisfill": 0, "minCorrectAutoApply": 157 },
+  "后端默认配置 · LLM 恒判等价（最坏情况）": { "maxMisfill": 56, "minCorrectAutoApply": 192 },
+  "旧前端默认（语义优先 + 高相似0.9）· LLM 恒判不确定": { "maxMisfill": 9, "minCorrectAutoApply": 157 }
+}

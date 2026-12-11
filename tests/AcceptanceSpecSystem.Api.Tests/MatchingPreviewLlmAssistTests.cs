@@ -102,8 +102,9 @@ public class MatchingPreviewLlmAssistTests : IClassFixture<ApiWebApplicationFact
                 processId,
                 project = "项目A",
                 specification = "规格A",
+                // 仅缺验收、备注一致：属于"一方为空不算冲突"的重复记录，应被合并而不是触发历史内容冲突
                 acceptance = (string?)null,
-                remark = "R2"
+                remark = "R1"
             }));
 
         var previewResp = await BatchPreviewTestHelper.PostAsync(
