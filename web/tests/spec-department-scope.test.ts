@@ -22,9 +22,8 @@ test("规格页应由业务组织上下文驱动总体和部门范围", () => {
   assert.match(indexSource, /:org-unit-id="queryOrgUnitId"/);
 });
 
-test("规格列表、重复排查和 AI 搜索应使用同一部门范围", () => {
+test("规格列表和 AI 搜索应使用同一部门范围", () => {
   assert.match(tableSource, /params\.orgUnitId = props\.orgUnitId/);
-  assert.match(tableSource, /detectSpecDuplicateGroups\(\{/);
   assert.match(tableSource, /:org-unit-id="orgUnitId"/);
   assert.match(semanticSource, /request\.orgUnitId = props\.orgUnitId/);
   assert.match(apiSource, /orgUnitId\?: number/);

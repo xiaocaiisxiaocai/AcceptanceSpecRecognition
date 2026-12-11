@@ -44,6 +44,5 @@ test("备注批量替换预览应分页展示全部受影响规格", () => {
 test("替换成功后应通知规格表刷新相关搜索结果", () => {
   assert.match(tableSource, /handleRemarkReplaceSuccess/);
   assert.match(tableSource, /reloadSemanticSearchIfNeeded/);
-  assert.match(tableSource, /duplicateResult\.value = null/);
   assert.match(tableSource, /emit\("data-change"\)/);
 });
