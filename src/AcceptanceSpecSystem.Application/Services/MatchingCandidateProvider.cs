@@ -1,6 +1,7 @@
 using AcceptanceSpecSystem.Core.AI.SemanticKernel;
 using AcceptanceSpecSystem.Core.Matching.Interfaces;
 using AcceptanceSpecSystem.Core.Matching.Models;
+using AcceptanceSpecSystem.Core.Matching.Services;
 using AcceptanceSpecSystem.Data.Entities;
 using AcceptanceSpecSystem.Data.Repositories;
 using Microsoft.EntityFrameworkCore;
@@ -77,15 +78,18 @@ public sealed class MatchingCandidateProvider
             })
             .ToListAsync(cancellationToken);
 
-        // 重复导入会产生项目+规格相同但内容完整度不同的候选，优先保留信息更完整的新记录。
+        // 重复导入会产生项目+规格相同但内容完整度不同的候选，优先保留信息更完整的新记录；
+        // 但验收/备注内容互相冲突的历史版本必须全部保留，交匹配引擎判"历史规格内容冲突"转人工，
+        // 不能在这里静默只留一条（典型：未按机型过滤时不同机型的同名规格）。
         var dedupedSpecs = scopedSpecs
             .GroupBy(spec => BuildCandidateDedupKey(spec.Project, spec.Specification))
-            .Select(group => group
-                .OrderByDescending(spec => HasText(spec.Acceptance))
-                .ThenByDescending(spec => HasText(spec.Remark))
-                .ThenByDescending(spec => spec.ImportedAt)
-                .ThenByDescending(spec => spec.Id)
-                .First())
+            .SelectMany(group => HistoricalSpecContentConflict.KeepConflictingVersions(
+                group
+                    .OrderByDescending(spec => HasText(spec.Acceptance))
+                    .ThenByDescending(spec => HasText(spec.Remark))
+                    .ThenByDescending(spec => spec.ImportedAt)
+                    .ThenByDescending(spec => spec.Id),
+                spec => new MatchCandidate { Acceptance = spec.Acceptance, Remark = spec.Remark }))
             .ToList();
 
         _logger.LogInformation(
