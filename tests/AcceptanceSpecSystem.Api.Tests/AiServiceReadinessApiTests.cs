@@ -158,7 +158,7 @@ public sealed class AiServiceReadinessApiTests
     }
 
     [Fact]
-    public void Registry_ShouldExpireEntriesAfterShortTtl()
+    public void Registry_ShouldExpireUnavailableEntriesAfterShortTtlButKeepAvailableDueForRefresh()
     {
         var clock = new MutableTimeProvider(DateTimeOffset.Parse("2026-07-21T00:00:00Z"));
         var registry = new AiServiceReadinessRegistry(
@@ -169,10 +169,17 @@ public sealed class AiServiceReadinessApiTests
                 ProbeTimeoutSeconds = 1
             }));
         registry.ReportAvailable(1, CoreAiServicePurpose.Llm);
+        registry.ReportUnavailable(2, CoreAiServicePurpose.Llm);
 
         registry.GetSnapshot(1, CoreAiServicePurpose.Llm).State.Should().Be(AiServiceReadinessState.Available);
+        registry.GetSnapshot(2, CoreAiServicePurpose.Llm).State.Should().Be(AiServiceReadinessState.Unavailable);
         clock.Advance(TimeSpan.FromSeconds(3));
-        registry.GetSnapshot(1, CoreAiServicePurpose.Llm).State.Should().Be(AiServiceReadinessState.Unknown);
+
+        // 已确认可用的服务到期后保持可用、仅标记待复检，避免前端反复回到"检测中"。
+        var available = registry.GetSnapshot(1, CoreAiServicePurpose.Llm);
+        available.State.Should().Be(AiServiceReadinessState.Available);
+        registry.IsRefreshDue(available).Should().BeTrue();
+        registry.GetSnapshot(2, CoreAiServicePurpose.Llm).State.Should().Be(AiServiceReadinessState.Unknown);
     }
 
     [Fact]
