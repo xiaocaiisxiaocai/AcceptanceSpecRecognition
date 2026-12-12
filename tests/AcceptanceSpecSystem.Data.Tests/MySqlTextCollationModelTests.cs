@@ -72,14 +72,38 @@ public sealed class MySqlTextCollationModelTests
             .Should().Be(DatabaseMigrationRisk.Destructive, "整表重建只能在维护窗口受控执行");
     }
 
+    [Fact]
+    public void TextColumnCollationMigration_ShouldDisableForeignKeyChecksAroundAllConversions()
+    {
+        using var context = CreateMySqlContext();
+        var script = context.GetService<IMigrator>().GenerateScript(
+            "20260811093630_AddSmartFillResultArchive",
+            DatabaseInitializer.ControlledTextColumnCollationMigrationId);
+
+        var disable = script.IndexOf("SET SESSION foreign_key_checks = 0;", StringComparison.Ordinal);
+        var firstConvert = script.IndexOf("CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci", StringComparison.Ordinal);
+        var lastConvert = script.LastIndexOf("CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci", StringComparison.Ordinal);
+        var restore = script.IndexOf(
+            "SET SESSION foreign_key_checks = COALESCE(@controlled_previous_foreign_key_checks, 1);",
+            StringComparison.Ordinal);
+
+        firstConvert.Should().BeGreaterThan(0);
+        disable.Should().BeInRange(0, firstConvert, "含字符串外键的表须在关闭外键检查后才能转换排序规则");
+        restore.Should().BeGreaterThan(lastConvert, "外键两端全部转换完成后才能恢复外键检查");
+        Regex.Matches(script, "CONVERT TO CHARACTER SET").Count
+            .Should().Be(EnforceTextColumnCollation.AffectedTables.Length);
+    }
+
+    private static AppDbContext CreateMySqlContext() =>
+        new(new DbContextOptionsBuilder<AppDbContext>()
+            .UseMySql(
+                "Server=localhost;Database=collation_model_test;User=test;Password=test;",
+                new MySqlServerVersion(new Version(8, 0, 36)))
+            .Options);
+
     private static string GenerateCreateScriptForCurrentModel()
     {
-        using var context = new AppDbContext(
-            new DbContextOptionsBuilder<AppDbContext>()
-                .UseMySql(
-                    "Server=localhost;Database=collation_model_test;User=test;Password=test;",
-                    new MySqlServerVersion(new Version(8, 0, 36)))
-                .Options);
+        using var context = CreateMySqlContext();
 
         var model = context.GetService<IDesignTimeModel>().Model;
         var operations = context.GetService<IMigrationsModelDiffer>()

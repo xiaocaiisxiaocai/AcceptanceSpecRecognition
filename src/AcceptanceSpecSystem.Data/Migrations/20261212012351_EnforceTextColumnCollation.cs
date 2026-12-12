@@ -48,6 +48,16 @@ namespace AcceptanceSpecSystem.Data.Migrations
                 ) CHARACTER SET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
                 """);
 
+            // 受影响表之间存在字符串外键（如 CleanupScanItems.ScanId → CleanupScans.Id）。外键检查开启时，
+            // MySQL 禁止对含外键字符串列的表做字符集/排序规则转换，逐表转换的中间态两端也会不兼容；
+            // 按 MySQL 文档在本会话内临时关闭外键检查，外键两端全部转换完成后再恢复。
+            // 中途失败时连接归还连接池会重置会话变量；续跑会再次关闭检查并补齐未完成的表。
+            migrationBuilder.Sql(
+                """
+                SET @controlled_previous_foreign_key_checks = @@SESSION.foreign_key_checks;
+                SET SESSION foreign_key_checks = 0;
+                """);
+
             foreach (var table in AffectedTables)
             {
                 migrationBuilder.Sql(
@@ -68,6 +78,9 @@ namespace AcceptanceSpecSystem.Data.Migrations
                     VALUES ('{MigrationId}', '{table}', UTC_TIMESTAMP(6));
                     """);
             }
+
+            migrationBuilder.Sql(
+                "SET SESSION foreign_key_checks = COALESCE(@controlled_previous_foreign_key_checks, 1);");
         }
 
         /// <inheritdoc />
