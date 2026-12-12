@@ -68,13 +68,16 @@ test("登录写入 HttpOnly 会话 Cookie，并能在清空浏览器存储后恢
   await expectDashboardReady(page);
 });
 
-test("普通用户看不到 RBAC 页面，受限 API 返回 403", async ({ page }) => {
+// 普通用户按 f32b212 可在本部门内管理系统用户，因此用其无权访问的角色管理页与审计日志 API 验证越权拦截。
+test("普通用户看不到无权限的 RBAC 页面，受限 API 返回 403", async ({
+  page
+}) => {
   const accessToken = await loginFromUi(page, "common");
-  await page.goto("/#/rbac/system-users");
-  await expect(page).not.toHaveURL(/#\/rbac\/system-users/);
-  await expect(page.getByText("系统用户", { exact: true })).toHaveCount(0);
+  await page.goto("/#/rbac/auth-roles");
+  await expect(page).not.toHaveURL(/#\/rbac\/auth-roles/);
+  await expect(page.getByText("角色管理", { exact: true })).toHaveCount(0);
 
-  const response = await page.request.get("/api/system-users", {
+  const response = await page.request.get("/api/audit-logs", {
     headers: { Authorization: `Bearer ${accessToken}` }
   });
   expect(response.status()).toBe(403);

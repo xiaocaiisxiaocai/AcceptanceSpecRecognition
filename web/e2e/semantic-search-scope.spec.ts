@@ -1,5 +1,6 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
 import { loginFromUi } from "./helpers/auth";
+import { installSyntheticBusinessOrgRoutes } from "./helpers/business-org";
 
 const fulfillApi = (route: Route, data: unknown) =>
   route.fulfill({
@@ -8,6 +9,7 @@ const fulfillApi = (route: Route, data: unknown) =>
   });
 
 const installSyntheticSession = async (page: Page) => {
+  await installSyntheticBusinessOrgRoutes(page);
   await page.route(/\/login$/, route =>
     route.fulfill({
       contentType: "application/json",
