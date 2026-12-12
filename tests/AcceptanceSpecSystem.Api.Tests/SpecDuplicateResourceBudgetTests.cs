@@ -557,7 +557,10 @@ public sealed class SpecDuplicateResourceBudgetTests : IClassFixture<ApiWebAppli
     {
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var companyId = await db.SystemUsers.Select(user => user.CompanyId).FirstAsync();
+        var companyId = await db.SystemUsers
+            .OrderBy(user => user.Id)
+            .Select(user => user.CompanyId)
+            .FirstAsync();
         var user = new SystemUser
         {
             CompanyId = companyId,

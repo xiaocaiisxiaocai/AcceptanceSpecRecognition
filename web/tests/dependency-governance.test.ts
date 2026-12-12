@@ -109,14 +109,30 @@ test("npm registry 只接受不含凭据的 HTTP(S) URL", () => {
   }
 });
 
-test("所有 v4 GitHub Actions 固定到已解析提交并保留版本注释", () => {
+test("所有 GitHub Actions 固定到运行于 Node 24 的已解析提交并保留版本注释", () => {
   const workflow = readSource(".github/workflows/ci.yml");
+  // 各 action 首个以 node24 运行的版本（Node 20 运行时已被 GitHub 弃用）；SHA 为该标签解析出的提交。
   const expected = new Map([
-    ["actions/checkout", "11d5960a326750d5838078e36cf38b85af677262"],
-    ["actions/setup-node", "49933ea5288caeca8642d1e84afbd3f7d6820020"],
-    ["actions/setup-dotnet", "67a3573c9a986a3f9c594539f4ab511d57bb3ce9"],
-    ["actions/upload-artifact", "ea165f8d65b6e75b540449e92b4886f43607fa02"],
-    ["pnpm/action-setup", "b906affcce14559ad1aafd4ab0e942779e9f58b1"]
+    [
+      "actions/checkout",
+      { sha: "fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09", version: "v5.1.0" }
+    ],
+    [
+      "actions/setup-node",
+      { sha: "a0853c24544627f65ddf259abe73b1d18a591444", version: "v5.0.0" }
+    ],
+    [
+      "actions/setup-dotnet",
+      { sha: "26b0ec14cb23fa6904739307f278c14f94c95bf1", version: "v5.4.0" }
+    ],
+    [
+      "actions/upload-artifact",
+      { sha: "b7c566a772e6b6bfb58ed0dc250532a479d7789f", version: "v6.0.0" }
+    ],
+    [
+      "pnpm/action-setup",
+      { sha: "fc06bc1257f339d1d5d8b3a19a8cae5388b55320", version: "v4.4.0" }
+    ]
   ]);
   const actionLines = workflow
     .split(/\r?\n/)
@@ -124,13 +140,15 @@ test("所有 v4 GitHub Actions 固定到已解析提交并保留版本注释", (
 
   assert.equal(actionLines.length, 17);
   for (const line of actionLines) {
-    const match = /^\s*uses:\s*([^@\s]+)@([0-9a-f]{40})\s+# v4\s*$/.exec(line);
-    assert.ok(match, `Action 未使用 40 位 SHA 和 # v4 注释：${line}`);
-    assert.equal(
-      match[2],
-      expected.get(match[1]),
-      `Action pin 不符：${match[1]}`
-    );
+    const match =
+      /^\s*uses:\s*([^@\s]+)@([0-9a-f]{40})\s+# (v\d+\.\d+\.\d+)\s*$/.exec(
+        line
+      );
+    assert.ok(match, `Action 未使用 40 位 SHA 和完整版本注释：${line}`);
+    const pin = expected.get(match[1]);
+    assert.ok(pin, `未登记的 Action：${match[1]}`);
+    assert.equal(match[2], pin.sha, `Action pin 不符：${match[1]}`);
+    assert.equal(match[3], pin.version, `Action 版本注释不符：${match[1]}`);
   }
 });
 

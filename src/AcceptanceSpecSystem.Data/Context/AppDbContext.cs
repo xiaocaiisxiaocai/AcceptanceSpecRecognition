@@ -1,6 +1,7 @@
 ﻿using AcceptanceSpecSystem.Data.Entities;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Pomelo.EntityFrameworkCore.MySql.Infrastructure;
@@ -208,6 +209,13 @@ public class AppDbContext : DbContext
         {
             optionsBuilder.UseMySql(_connectionString, ServerVersion.AutoDetect(_connectionString));
         }
+
+        // MatchingFillTask.SourceFileId 必填指向带软删除过滤（DeletionStatus == Active）的 WordFile。
+        // 该关系仅用于外键完整性：任务一律按 SourceFileId 标量查询、从不经 SourceFile 导航加载，
+        // 且 WordFileDeletionCleanupAppService 删除文件前必须看到引用它的任务，因此不能给任务加同款过滤。
+        // 忽略 EF 对此的告警（10622）；新增同类关系由 RequiredRelationshipQueryFilterTests 白名单拦截。
+        optionsBuilder.ConfigureWarnings(warnings =>
+            warnings.Ignore(CoreEventId.PossibleIncorrectRequiredNavigationWithQueryFilterInteractionWarning));
     }
 
     /// <summary>
