@@ -15,6 +15,7 @@ import { hasPerms } from "@/utils/auth";
 import { createAiSelectionRetryController } from "@/utils/ai-selection-retry";
 import {
   getRuntimeAiPurposeResult,
+  hasRejectedRuntimeAiRequest,
   loadRuntimeAiSelectionsSettled
 } from "@/utils/runtime-ai-selection-loader";
 import { getDistinctAiServiceModel } from "./ai-service-display";
@@ -110,7 +111,12 @@ const loadServices = async (resetRetry = true) => {
 
     llmSelection.value = llmResult.selection;
     embeddingSelection.value = embeddingResult.selection;
-    aiSelectionRetry.schedule([llmSelection.value, embeddingSelection.value]);
+    if (hasRejectedRuntimeAiRequest(results)) {
+      // 会话失效或无权限时停止后台轮询，避免每 5 秒重复触发 401 与刷新令牌
+      aiSelectionRetry.cancel();
+    } else {
+      aiSelectionRetry.schedule([llmSelection.value, embeddingSelection.value]);
+    }
     const next = resolveAiAssistSelectionState(
       llmSelection.value,
       embeddingSelection.value
