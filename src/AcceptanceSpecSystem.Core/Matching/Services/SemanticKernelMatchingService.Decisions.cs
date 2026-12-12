@@ -11,6 +11,10 @@ public partial class SemanticKernelMatchingService : IMatchingService
 {
     private static MatchDecision DetermineDecision(EvaluatedCandidate candidate, bool isAmbiguous, MatchingConfig config)
     {
+        // 强制人工（快捷层歧义、历史规格内容冲突）优先于一切，语义优先与确定性等价结论都不可覆盖。
+        if (!string.IsNullOrEmpty(candidate.ForcedManualReviewReason))
+            return MatchDecision.ManualReview;
+
         // 语义优先模式：LLM Equivalent 具有最高权威，硬冲突规则降级。
         // 但置信度不足时不应盲目自动通过，转人工确认；
         // 型号/料号冲突按更高置信度门槛把关（错填物料是验收场景最危险错误）。

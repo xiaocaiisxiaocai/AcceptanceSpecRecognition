@@ -49,9 +49,9 @@ public sealed partial class MatchingWorkflowSupportService
         BatchMatchResult batchResult;
         try
         {
-            if (config.ExactMatchOnly || !RequiresSemanticMatching(sourceItems, processedCandidates, config))
+            if (config.ExactMatchOnly || !ExactMatchShortcutResultFactory.RequiresSemanticMatching(sourceItems, processedCandidates, config))
             {
-                batchResult = BuildExactMatchBatchResult(sourceItems, processedCandidates, config);
+                batchResult = ExactMatchShortcutResultFactory.BuildBatchResult(sourceItems, processedCandidates, config);
             }
             else
             {

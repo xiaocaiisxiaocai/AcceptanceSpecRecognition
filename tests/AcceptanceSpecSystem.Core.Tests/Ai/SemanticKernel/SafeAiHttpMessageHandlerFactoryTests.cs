@@ -15,6 +15,8 @@ namespace AcceptanceSpecSystem.Core.Tests.AI.SemanticKernel;
 [Collection("AI安全传输全局代理隔离")]
 public class SafeAiHttpMessageHandlerFactoryTests
 {
+    private const int ErrorOperationAborted = 995;
+
     [Theory]
     [InlineData("http://models.example:8080/v1")]
     [InlineData("http://models.internal:8080/v1")]
@@ -344,7 +346,9 @@ public class SafeAiHttpMessageHandlerFactoryTests
             context.Response.Close();
             return true;
         }
-        catch (HttpListenerException) when (!listener.IsListening)
+        // Windows 上 Stop() 先关闭请求队列、后置停止状态，挂起的 GetContextAsync 可能在
+        // IsListening 仍为 true 时以 995（ERROR_OPERATION_ABORTED）结束；两种情况都表示服务器未收到请求。
+        catch (HttpListenerException ex) when (!listener.IsListening || ex.ErrorCode == ErrorOperationAborted)
         {
             return false;
         }

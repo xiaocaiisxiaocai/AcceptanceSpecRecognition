@@ -113,3 +113,14 @@ test("过滤空行控件应只在智能填充入口隐藏并默认保留给批�
     /show-filter-empty-source-rows/
   );
 });
+
+test("智能填充默认关闭语义优先与高相似自动通过，与后端默认值一致", () => {
+  const currentDir = path.dirname(fileURLToPath(import.meta.url));
+  const source = readFileSync(
+    path.join(currentDir, "../src/api/matching.ts"),
+    "utf8"
+  );
+
+  assert.match(source, /enableLlmSemanticPriority:\s*false,/);
+  assert.match(source, /embeddingSemanticAutoApplyThreshold:\s*0\s*$/m);
+});

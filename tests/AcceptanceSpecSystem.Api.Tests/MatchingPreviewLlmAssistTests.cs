@@ -102,8 +102,9 @@ public class MatchingPreviewLlmAssistTests : IClassFixture<ApiWebApplicationFact
                 processId,
                 project = "项目A",
                 specification = "规格A",
+                // 仅缺验收、备注一致：属于"一方为空不算冲突"的重复记录，应被合并而不是触发历史内容冲突
                 acceptance = (string?)null,
-                remark = "R2"
+                remark = "R1"
             }));
 
         var previewResp = await BatchPreviewTestHelper.PostAsync(
@@ -413,7 +414,7 @@ public class MatchingPreviewLlmAssistTests : IClassFixture<ApiWebApplicationFact
     }
 
     [Fact]
-    public async Task Preview_ShouldDeduplicateProjectSpecificationVariants_AndKeepHigherPriorityCandidate()
+    public async Task Preview_WhenProjectSpecificationVariantsConflict_ShouldKeepAllVersionsAndRequireManualReview()
     {
         var customerId = (await (await _client.PostAsync(
                 "/api/customers",
@@ -467,9 +468,14 @@ public class MatchingPreviewLlmAssistTests : IClassFixture<ApiWebApplicationFact
         var previewJson = await previewResp.ReadAsAsync<ApiResponse<JsonElement>>();
         previewJson.Code.Should().Be(0);
 
+        // 同一项目+规格存在验收/备注内容不一致的历史版本：全部保留并强制人工确认，
+        // 不再静默只保留"更新"的一条（OpenSpec: update-smart-fill-historical-conflict-gates）。
         var bestMatch = previewJson.Data.GetProperty("tables")[0].GetProperty("items")[0].GetProperty("bestMatch");
-        bestMatch.GetProperty("recalledCandidateCount").GetInt32().Should().Be(1);
-        bestMatch.GetProperty("topCandidates").GetArrayLength().Should().Be(1);
+        bestMatch.GetProperty("decision").GetString().Should().Be("manualReview");
+        bestMatch.GetProperty("isAmbiguous").GetBoolean().Should().BeTrue();
+        bestMatch.GetProperty("recalledCandidateCount").GetInt32().Should().Be(2);
+        bestMatch.GetProperty("topCandidates").GetArrayLength().Should().Be(2);
+        bestMatch.GetProperty("selectionSummary").GetString().Should().Contain("历史规格存在 2 个");
         bestMatch.GetProperty("acceptance").GetString().Should().Be("验收版本-2");
         bestMatch.GetProperty("remark").GetString().Should().Be("R2");
     }

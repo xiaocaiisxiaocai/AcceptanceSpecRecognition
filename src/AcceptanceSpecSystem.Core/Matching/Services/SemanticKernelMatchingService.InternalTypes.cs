@@ -97,6 +97,12 @@ public partial class SemanticKernelMatchingService : IMatchingService
         /// 与 LLM 真实返回 Uncertain 区分：失败回退不允许被高 Embedding 自动通过路径放行（避免 fail-open）。
         /// </summary>
         public bool LlmAdjudicationFailed { get; set; }
+
+        /// <summary>
+        /// 强制人工确认原因（快捷层歧义、历史规格内容冲突等）。
+        /// 非空时任何模式（含语义优先）都不得自动采用，LLM 或确定性等价结论均不可覆盖。
+        /// </summary>
+        public string? ForcedManualReviewReason { get; set; }
     }
 
 }

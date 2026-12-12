@@ -45,7 +45,8 @@ public partial class SemanticKernelMatchingService : IMatchingService
 
         var candidate = candidatesForKey[0];
         var isSpecificationOnly = config.MatchingMode == MatchingMode.SpecificationOnly;
-        var isAmbiguous = isSpecificationOnly && candidatesForKey.Count > 1;
+        var hasHistoricalConflict = HistoricalSpecContentConflict.HasConflict(candidatesForKey);
+        var isAmbiguous = (isSpecificationOnly && candidatesForKey.Count > 1) || hasHistoricalConflict;
 
         var exactCandidate = new EvaluatedCandidate
         {
@@ -84,14 +85,16 @@ public partial class SemanticKernelMatchingService : IMatchingService
         exactCandidate.RerankSummary = AppendEquivalenceSummary(
             BuildRerankSummary(exactCandidate),
             exactCandidate.LlmEquivalence);
+        ApplyShortcutManualReviewGuard(exactCandidate, candidatesForKey, isAmbiguous, hasHistoricalConflict);
 
-        var orderedCandidates = isSpecificationOnly
+        var showAllCandidates = isSpecificationOnly || hasHistoricalConflict;
+        var orderedCandidates = showAllCandidates
             ? BuildShortcutCandidateSnapshots(source, candidatesForKey, exactCandidate, config)
             : [exactCandidate];
 
         result = BuildMatchResult(
             exactCandidate,
-            recalledCandidateCount: isSpecificationOnly ? candidatesForKey.Count : 1,
+            recalledCandidateCount: showAllCandidates ? candidatesForKey.Count : 1,
             isAmbiguous,
             scoreGap: null,
             config.MinScoreThreshold,
@@ -163,7 +166,8 @@ public partial class SemanticKernelMatchingService : IMatchingService
 
         var candidate = candidatesForKey[0];
         var isSpecificationOnly = config.MatchingMode == MatchingMode.SpecificationOnly;
-        var isAmbiguous = isSpecificationOnly && candidatesForKey.Count > 1;
+        var hasHistoricalConflict = HistoricalSpecContentConflict.HasConflict(candidatesForKey);
+        var isAmbiguous = (isSpecificationOnly && candidatesForKey.Count > 1) || hasHistoricalConflict;
 
         var equivalence = new LlmEquivalenceAdjudicationResult
         {
@@ -207,14 +211,16 @@ public partial class SemanticKernelMatchingService : IMatchingService
         canonicalCandidate.RerankSummary = AppendEquivalenceSummary(
             BuildRerankSummary(canonicalCandidate),
             equivalence);
+        ApplyShortcutManualReviewGuard(canonicalCandidate, candidatesForKey, isAmbiguous, hasHistoricalConflict);
 
-        var orderedCandidates = isSpecificationOnly
+        var showAllCandidates = isSpecificationOnly || hasHistoricalConflict;
+        var orderedCandidates = showAllCandidates
             ? BuildShortcutCandidateSnapshots(source, candidatesForKey, canonicalCandidate, config)
             : [canonicalCandidate];
 
         result = BuildMatchResult(
             canonicalCandidate,
-            recalledCandidateCount: isSpecificationOnly ? candidatesForKey.Count : 1,
+            recalledCandidateCount: showAllCandidates ? candidatesForKey.Count : 1,
             isAmbiguous,
             scoreGap: null,
             config.MinScoreThreshold,
@@ -304,9 +310,10 @@ public partial class SemanticKernelMatchingService : IMatchingService
 
         approximateCandidate.Evidence = _evidenceBuilder.Build(source, candidate);
         approximateCandidate.Issues = BuildCandidateIssues(source, approximateCandidate);
-        // 语义优先模式下，AutoApplyBlocking warning 不再拦截（与 DetermineDecision 的处理保持一致）
+        // 近似层是"无 Embedding、无 LLM"的确定性命中，任何模式下遇到未识别单位/品牌/格式等阻断性警告
+        // 都不在此直接放行，交后续 Embedding/LLM 流程处理（语义优先模式也不例外）。
         if (HasHardConflict(approximateCandidate.Issues) ||
-            (!config.EnableLlmSemanticPriority && HasAutoApplyBlockingWarning(approximateCandidate.Issues)))
+            HasAutoApplyBlockingWarning(approximateCandidate.Issues))
             return false;
 
         approximateCandidate.LlmEquivalence = new LlmEquivalenceAdjudicationResult
@@ -327,19 +334,24 @@ public partial class SemanticKernelMatchingService : IMatchingService
             BuildRerankSummary(approximateCandidate),
             approximateCandidate.LlmEquivalence);
 
-        // 仅规格模式下同骨架+等价数值可能对应多条候选（验收/备注不同），与精确层、规范化层一致判歧义转人工，
-        // 避免静默取排序后第一条导致错填。项目+规格模式不判歧义（候选范围已限定同项目）。
-        var isAmbiguous = isSpecificationOnly && candidatesForKey.Count > 1;
+        // 仅规格模式下同骨架+等价数值可能对应多条候选，与精确层、规范化层一致判歧义转人工；
+        // 项目+规格模式下只要同键候选的验收/备注内容冲突，同样转人工，避免静默取排序后第一条导致错填。
+        var hasHistoricalConflict = HistoricalSpecContentConflict.HasConflict(candidatesForKey);
+        var isAmbiguous = (isSpecificationOnly && candidatesForKey.Count > 1) || hasHistoricalConflict;
+        ApplyShortcutManualReviewGuard(approximateCandidate, candidatesForKey, isAmbiguous, hasHistoricalConflict);
+        var showAllCandidates = isSpecificationOnly || hasHistoricalConflict;
 
         result = BuildMatchResult(
             approximateCandidate,
-            recalledCandidateCount: isSpecificationOnly ? candidatesForKey.Count : 1,
+            recalledCandidateCount: showAllCandidates ? candidatesForKey.Count : 1,
             isAmbiguous,
             scoreGap: null,
             config.MinScoreThreshold,
             config.HighConfidenceThreshold,
             config,
-            [approximateCandidate]);
+            showAllCandidates
+                ? BuildShortcutCandidateSnapshots(source, candidatesForKey, approximateCandidate, config)
+                : [approximateCandidate]);
         return true;
     }
 
@@ -413,7 +425,7 @@ public partial class SemanticKernelMatchingService : IMatchingService
                 SelectionMode = MatchSelectionMode.ExactShortcut,
                 SelectionSummary = config.MatchingMode == MatchingMode.SpecificationOnly
                     ? "规格精确一致"
-                    : "项目与规格精确一致，直接命中",
+                    : "项目与规格一致的另一历史版本",
                 MatchBasis = config.MatchingMode == MatchingMode.SpecificationOnly
                     ? MatchBasis.Specification
                     : MatchBasis.ProjectSpecification,

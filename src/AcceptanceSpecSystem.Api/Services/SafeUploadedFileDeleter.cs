@@ -214,7 +214,14 @@ public sealed class SafeUploadedFileDeleter
             ? open(path, OpenReadOnly | OpenDirectory | OpenNoFollow | OpenCloseOnExec)
             : openat(parentFd, path, OpenReadOnly | OpenDirectory | OpenNoFollow | OpenCloseOnExec);
         if (fd < 0)
-            ThrowLinuxError(Marshal.GetLastPInvokeError());
+        {
+            var error = Marshal.GetLastPInvokeError();
+            // O_DIRECTORY | O_NOFOLLOW 打开符号链接（或普通文件）时 Linux 返回 ENOTDIR 而非 ELOOP：
+            // 路径中本应为目录的组件不是真实目录，同样视为不安全路径。
+            if (error == ErrorNotDirectory)
+                throw new UnsafeWordFilePathException();
+            ThrowLinuxError(error);
+        }
         return new SafeLinuxFd(fd);
     }
 
@@ -359,6 +366,7 @@ public sealed class SafeUploadedFileDeleter
     private const int ErrorNoEntry = 2;
     private const int ErrorPermissionDenied = 13;
     private const int ErrorAlreadyExists = 17;
+    private const int ErrorNotDirectory = 20;
     private const int ErrorTooManySymbolicLinks = 40;
     private const uint RenameNoReplace = 1;
 

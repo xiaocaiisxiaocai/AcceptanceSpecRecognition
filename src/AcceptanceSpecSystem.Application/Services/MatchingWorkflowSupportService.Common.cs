@@ -14,11 +14,6 @@ namespace AcceptanceSpecSystem.Application.Services;
 
 public sealed partial class MatchingWorkflowSupportService
 {
-    private static bool HasText(string? value)
-    {
-        return !string.IsNullOrWhiteSpace(value);
-    }
-
     private static bool CanApplyMatchedSpec(
         MatchingApprovalTokenService approvalTokenService,
         FillMapping mapping,
@@ -156,17 +151,6 @@ public sealed partial class MatchingWorkflowSupportService
         }
 
         return Math.Clamp(normalized, 0, 100);
-    }
-
-    private static MatchResult CreateNoMatchResult(MatchSource source, MatchingConfig config)
-    {
-        return new MatchResult
-        {
-            SourceText = source.CombinedText,
-            MinScoreThreshold = config.MinScoreThreshold,
-            HighConfidenceThreshold = config.HighConfidenceThreshold,
-            Decision = MatchDecision.ManualReview
-        };
     }
 
 }

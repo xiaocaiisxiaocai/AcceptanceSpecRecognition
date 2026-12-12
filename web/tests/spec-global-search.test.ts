@@ -22,19 +22,20 @@ const specApiSource = readFileSync(
   "utf8"
 );
 
-test("验收规格应提供全局搜索入口", () => {
-  assert.match(specTableSource, /globalSearch/);
-  assert.match(specTableSource, /全局搜索/);
+test("验收规格应以公司总体替代全局搜索开关并保留关键词搜索", () => {
+  // 全局搜索复选框与重复排查已在 b945386 中移除：未选分组时即为公司总体范围
+  assert.doesNotMatch(specTableSource, /globalSearch/);
+  assert.doesNotMatch(specTableSource, /全局搜索/);
+  assert.match(specTableSource, /公司总体/);
   assert.match(specTableSource, /项目\/规格\/验收标准\/备注/);
 });
 
-test("验收规格全局搜索请求不应携带当前分组条件", () => {
+test("验收规格未选分组时请求不应携带分组条件", () => {
   assert.match(
     specTableSource,
-    /if\s*\(\s*queryParams\.globalSearch\s*\)\s*\{/
+    /if\s*\(\s*props\.customerId != null\s*\)\s*\{\s*params\.customerId = props\.customerId/
   );
   assert.match(specTableSource, /return params;/);
-  assert.match(specTableSource, /params\.customerId = props\.customerId/);
   assert.match(
     specTableSource,
     /params\.machineModelId = props\.machineModelId/
@@ -170,7 +171,7 @@ test("验收规格批量删除应要求输入删除数量并防止选择变化�
     "const handleBatchDelete = async () =>"
   );
   const handlerEnd = specTableSource.indexOf(
-    "const handleInspectDuplicates = async () =>"
+    "const handleOpenSemanticSearch = () =>"
   );
   const handlerSource = specTableSource.slice(handlerStart, handlerEnd);
 

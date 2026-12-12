@@ -7,8 +7,8 @@ public sealed class AiSensitiveLoggingContractTests
     [Theory]
     [InlineData("src/AcceptanceSpecSystem.Api/Controllers/AiServicesController.cs")]
     [InlineData("src/AcceptanceSpecSystem.Application/Services/MatchingWorkflowSupportService.LlmPolicy.cs")]
-    [InlineData("src/AcceptanceSpecSystem.Core/Matching/Services/SemanticKernelMatchingService.Llm.cs")]
-    [InlineData("src/AcceptanceSpecSystem.Core/Matching/Services/SemanticKernelMatchingService.Embedding.cs")]
+    [InlineData("src/AcceptanceSpecSystem.Core/Matching/Services/SemanticKernelMatchingService.LlmAdjudication.cs")]
+    [InlineData("src/AcceptanceSpecSystem.Core/Matching/Services/SemanticKernelMatchingService.BatchPipeline.cs")]
     [InlineData("src/AcceptanceSpecSystem.Core/Matching/Services/SemanticKernelEmbeddingService.cs")]
     public void AiRuntimeLogging_ShouldNotAttachProviderExceptions(string relativePath)
     {

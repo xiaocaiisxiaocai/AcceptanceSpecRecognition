@@ -337,9 +337,11 @@ export const defaultMatchConfig: MatchConfig = {
   llmMaxCallsPerBatch: 1000,
   exactMatchOnly: false,
   filterEmptySourceRows: true,
-  enableLlmSemanticPriority: true,
+  // 与后端 MatchingConfig 默认值及 matching-engine 规格一致：语义优先、高相似自动通过默认关闭，
+  // 避免 LLM 仅返回“不确定”的行被自动采用；用户可在匹配配置中手动开启。
+  enableLlmSemanticPriority: false,
   llmSemanticRecallThreshold: 0.5,
-  embeddingSemanticAutoApplyThreshold: 0.9
+  embeddingSemanticAutoApplyThreshold: 0
 };
 
 // ===== 批量填充 =====

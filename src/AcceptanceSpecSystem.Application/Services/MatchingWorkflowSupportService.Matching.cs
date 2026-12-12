@@ -304,9 +304,9 @@ public sealed partial class MatchingWorkflowSupportService
         BatchMatchResult batchResult;
         try
         {
-            if (config.ExactMatchOnly || !RequiresSemanticMatching(sourceItems, processedCandidates, config))
+            if (config.ExactMatchOnly || !ExactMatchShortcutResultFactory.RequiresSemanticMatching(sourceItems, processedCandidates, config))
             {
-                batchResult = BuildExactMatchBatchResult(sourceItems, processedCandidates, config);
+                batchResult = ExactMatchShortcutResultFactory.BuildBatchResult(sourceItems, processedCandidates, config);
             }
             else
             {
@@ -343,68 +343,6 @@ public sealed partial class MatchingWorkflowSupportService
     }
 
 
-    private static BatchMatchResult BuildExactMatchBatchResult(
-        IReadOnlyList<MatchSource> sources,
-        IReadOnlyList<MatchCandidate> candidates,
-        MatchingConfig config)
-    {
-        var lookup = BuildExactMatchLookup(candidates, config);
-
-        return new BatchMatchResult
-        {
-            Results = sources
-                .Select(source =>
-                {
-                    var key = BuildExactMatchLookupKey(source.Project, source.Specification, config);
-                    return lookup.TryGetValue(key, out var candidatesForKey)
-                        ? CreateExactMatchResult(source, candidatesForKey, config)
-                        : CreateNoMatchResult(source, config);
-                })
-                .ToList()
-        };
-    }
-
-    private static Dictionary<string, List<MatchCandidate>> BuildExactMatchLookup(
-        IReadOnlyList<MatchCandidate> candidates,
-        MatchingConfig config)
-    {
-        return candidates
-            .GroupBy(candidate => BuildExactMatchLookupKey(candidate.Project, candidate.Specification, config))
-            .ToDictionary(
-                group => group.Key,
-                group => group
-                    .OrderByDescending(candidate => HasText(candidate.Acceptance))
-                    .ThenByDescending(candidate => HasText(candidate.Remark))
-                    .ThenByDescending(candidate => candidate.SpecId)
-                    .ToList());
-    }
-
-    private static string BuildExactMatchLookupKey(
-        string? project,
-        string? specification,
-        MatchingConfig config)
-    {
-        return config.MatchingMode == MatchingMode.SpecificationOnly
-            ? MatchingCandidateProvider.BuildCandidateDedupKey(null, specification)
-            : MatchingCandidateProvider.BuildCandidateDedupKey(project, specification);
-    }
-
-    private static bool RequiresSemanticMatching(
-        IReadOnlyList<MatchSource> sources,
-        IReadOnlyList<MatchCandidate> candidates,
-        MatchingConfig config)
-    {
-        if (sources.Count == 0)
-        {
-            return false;
-        }
-
-        var lookup = BuildExactMatchLookup(candidates, config);
-
-        return sources.Any(source =>
-            !lookup.ContainsKey(BuildExactMatchLookupKey(source.Project, source.Specification, config)));
-    }
-
     private static List<MatchCandidate> BuildProcessedCandidates(
         IEnumerable<MatchCandidate> candidates,
         TextProcessingSession tpSession)
@@ -418,77 +356,5 @@ public sealed partial class MatchingWorkflowSupportService
             Remark = candidate.Remark,
             Embedding = candidate.Embedding
         }).ToList();
-    }
-
-    private static MatchResult CreateExactMatchResult(
-        MatchSource source,
-        IReadOnlyList<MatchCandidate> candidates,
-        MatchingConfig config)
-    {
-        var candidate = candidates[0];
-        var isSpecificationOnly = config.MatchingMode == MatchingMode.SpecificationOnly;
-        var hasMultipleCandidates = isSpecificationOnly && candidates.Count > 1;
-        var scoreDetails = new Dictionary<string, double>
-        {
-            ["Final"] = 1,
-            ["Embedding"] = 1,
-            ["Exact"] = 1
-        };
-
-        var equivalence = new LlmEquivalenceAdjudicationResult
-        {
-            Verdict = LlmEquivalenceVerdict.Equivalent,
-            ReasonType = LlmEquivalenceReasonType.EquivalentExpression,
-            Reason = isSpecificationOnly
-                ? "规格文本完全一致，已按用户选择的仅规格模式命中"
-                : "项目与规格文本完全一致，已直接视为等价",
-            Confidence = 1
-        };
-
-        return new MatchResult
-        {
-            SourceText = source.CombinedText,
-            MatchedText = candidate.CombinedText,
-            MatchedSpecId = candidate.SpecId,
-            MatchedProject = candidate.Project,
-            MatchedSpecification = candidate.Specification,
-            MatchedAcceptance = candidate.Acceptance,
-            MatchedRemark = candidate.Remark,
-            Score = 1,
-            EmbeddingScore = 1,
-            ScoreDetails = scoreDetails,
-            Decision = hasMultipleCandidates ? MatchDecision.ManualReview : MatchDecision.AutoApply,
-            SelectionMode = MatchSelectionMode.ExactShortcut,
-            SelectionSummary = isSpecificationOnly
-                ? hasMultipleCandidates
-                    ? "规格精确一致，但同规格存在多条候选，需人工确认"
-                    : "规格精确一致，按仅规格模式直接命中"
-                : "项目与规格精确一致，直接命中",
-            MatchBasis = isSpecificationOnly ? MatchBasis.Specification : MatchBasis.ProjectSpecification,
-            RecalledCandidateCount = isSpecificationOnly ? candidates.Count : 1,
-            IsAmbiguous = hasMultipleCandidates,
-            MinScoreThreshold = config.MinScoreThreshold,
-            HighConfidenceThreshold = config.HighConfidenceThreshold,
-            LlmEquivalence = equivalence,
-            TopCandidates = candidates
-                .Take(isSpecificationOnly ? 3 : 1)
-                .Select((item, index) => new MatchCandidateSnapshot
-                {
-                    Rank = index + 1,
-                    SpecId = item.SpecId,
-                    Project = item.Project,
-                    Specification = item.Specification,
-                    Acceptance = item.Acceptance,
-                    Remark = item.Remark,
-                    Score = 1,
-                    EmbeddingScore = 1,
-                    ScoreDetails = scoreDetails,
-                    SelectionMode = MatchSelectionMode.ExactShortcut,
-                    SelectionSummary = isSpecificationOnly ? "规格精确一致" : "项目与规格精确一致，直接命中",
-                    MatchBasis = isSpecificationOnly ? MatchBasis.Specification : MatchBasis.ProjectSpecification,
-                    LlmEquivalence = index == 0 ? equivalence : null
-                })
-                .ToList()
-        };
     }
 }

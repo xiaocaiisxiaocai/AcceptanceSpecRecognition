@@ -186,7 +186,7 @@ test("智能填充字段候选冲突应先确认再发布最终匹配列", () =>
   );
   assert.match(
     source,
-    /v-if="pendingInitialSmartRecognitionResult"[\s\S]*字段候选尚未确认[\s\S]*继续选择数据列[\s\S]*v-if="!pendingInitialSmartRecognitionResult"/
+    /v-if="pendingInitialSmartRecognitionResult"[\s\S]*字段候选尚未确认[\s\S]*继续选择数据列[\s\S]*<\/el-alert>\s*<div v-else class="smart-fill-recognition-workspace"/
   );
   assert.match(
     source,
