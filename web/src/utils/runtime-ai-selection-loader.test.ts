@@ -6,9 +6,17 @@ vi.mock("@/api/ai-service", () => ({
 
 import {
   getRuntimeAiPurposeResult,
+  hasRejectedRuntimeAiRequest,
+  isRetryableAiSelectionError,
   loadRuntimeAiSelectionsSettled,
   waitForRuntimeAiSelection
 } from "./runtime-ai-selection-loader";
+
+const httpError = (status: number) =>
+  Object.assign(new Error(`Request failed with status code ${status}`), {
+    name: "AxiosError",
+    response: { status }
+  });
 
 describe("runtime AI selection loader", () => {
   it("isolates a failed purpose from a healthy purpose", async () => {
@@ -132,5 +140,82 @@ describe("runtime AI selection loader", () => {
       })
     ).resolves.toEqual({ status: "checking", serviceId: 42 });
     expect(request).toHaveBeenCalledTimes(1);
+  });
+  it.each([401, 403, 400])(
+    "stops waiting immediately when the status request is rejected with %i",
+    async status => {
+      const request = vi.fn().mockRejectedValue(httpError(status));
+
+      await expect(
+        waitForRuntimeAiSelection("embedding", {
+          request,
+          retryDelayMs: 0,
+          maxAttempts: 16
+        })
+      ).rejects.toMatchObject({ response: { status } });
+      expect(request).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it.each([503, 429, 408])(
+    "keeps retrying a recoverable %i status error",
+    async status => {
+      const request = vi
+        .fn()
+        .mockRejectedValueOnce(httpError(status))
+        .mockResolvedValueOnce({
+          code: 0,
+          data: { status: "available", serviceId: 31 }
+        });
+
+      await expect(
+        waitForRuntimeAiSelection("llm", {
+          request,
+          retryDelayMs: 0,
+          maxAttempts: 3
+        })
+      ).resolves.toEqual({ status: "available", serviceId: 31 });
+      expect(request).toHaveBeenCalledTimes(2);
+    }
+  );
+
+  it("classifies an authentication rejection as unavailable and stops background polling", async () => {
+    const results = await loadRuntimeAiSelectionsSettled(
+      ["embedding", "llm"],
+      undefined,
+      vi.fn(async (purpose: "embedding" | "llm") => {
+        if (purpose === "embedding") throw httpError(401);
+        return {
+          code: 0,
+          message: "",
+          data: { status: "available" as const, serviceId: 5 }
+        };
+      })
+    );
+
+    expect(getRuntimeAiPurposeResult(results, "embedding")).toMatchObject({
+      kind: "request-rejected",
+      selection: {
+        status: "unavailable",
+        message: "登录状态已失效，无法检测 Embedding 服务"
+      }
+    });
+    expect(getRuntimeAiPurposeResult(results, "llm")).toMatchObject({
+      kind: "success"
+    });
+    expect(hasRejectedRuntimeAiRequest(results)).toBe(true);
+  });
+
+  it("does not treat network failures as rejected requests", async () => {
+    const results = await loadRuntimeAiSelectionsSettled(
+      ["llm"],
+      undefined,
+      vi.fn().mockRejectedValue(new TypeError("network unavailable"))
+    );
+
+    expect(results[0]?.kind).toBe("transient-error");
+    expect(hasRejectedRuntimeAiRequest(results)).toBe(false);
+    expect(isRetryableAiSelectionError(new TypeError("offline"))).toBe(true);
+    expect(isRetryableAiSelectionError(httpError(403))).toBe(false);
   });
 });

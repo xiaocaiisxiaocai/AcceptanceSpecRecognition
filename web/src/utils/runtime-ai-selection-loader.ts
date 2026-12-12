@@ -7,7 +7,12 @@ export type RuntimeAiPurpose = "embedding" | "llm";
 
 export type RuntimeAiPurposeLoadResult = {
   purpose: RuntimeAiPurpose;
-  kind: "success" | "response-error" | "transient-error" | "cancelled";
+  kind:
+    | "success"
+    | "response-error"
+    | "transient-error"
+    | "request-rejected"
+    | "cancelled";
   selection: AiServiceSelection;
   error?: unknown;
 };
@@ -33,6 +38,33 @@ const isCancellationError = (error: unknown, signal?: AbortSignal) =>
   signal?.aborted === true ||
   (error instanceof Error &&
     (error.name === "CanceledError" || error.name === "AbortError"));
+
+const getHttpStatus = (error: unknown): number | undefined => {
+  if (typeof error !== "object" || error === null || !("response" in error)) {
+    return undefined;
+  }
+  const response = error.response;
+  if (typeof response !== "object" || response === null) return undefined;
+  const status = (response as { status?: unknown }).status;
+  return typeof status === "number" ? status : undefined;
+};
+
+/**
+ * 只有可能自行恢复的失败才值得重试：无响应（网络中断/超时）、408、429 与 5xx。
+ * 401/403 等其余 4xx 表示会话失效、无权限或请求本身无效，重试只会反复触发刷新令牌与告警。
+ */
+export const isRetryableAiSelectionError = (error: unknown) => {
+  const status = getHttpStatus(error);
+  if (status === undefined) return true;
+  return status === 408 || status === 429 || status >= 500;
+};
+
+const getRejectedSelectionMessage = (error: unknown, label: string) => {
+  const status = getHttpStatus(error);
+  if (status === 401) return `登录状态已失效，无法检测 ${label} 服务`;
+  if (status === 403) return `当前账号无权检测 ${label} 服务`;
+  return `${label} 服务状态检测请求被拒绝`;
+};
 
 const waitForRetry = (delayMs: number, signal?: AbortSignal) =>
   new Promise<void>((resolve, reject) => {
@@ -79,6 +111,7 @@ export const waitForRuntimeAiSelection = async (
       response = await request(purpose, signal);
     } catch (error) {
       if (isCancellationError(error, signal)) throw error;
+      if (!isRetryableAiSelectionError(error)) throw error;
       if (attempt >= Math.max(1, maxAttempts) - 1) throw error;
       await waitForRetry(retryDelayMs, signal);
       continue;
@@ -127,6 +160,20 @@ export const loadRuntimeAiSelectionsSettled = async (
           error: result.reason
         };
       }
+      if (!isRetryableAiSelectionError(result.reason)) {
+        return {
+          purpose,
+          kind: "request-rejected",
+          selection: {
+            status: "unavailable",
+            message: getRejectedSelectionMessage(
+              result.reason,
+              purpose === "embedding" ? "Embedding" : "LLM"
+            )
+          },
+          error: result.reason
+        };
+      }
       return {
         purpose,
         kind: "transient-error",
@@ -156,6 +203,14 @@ export const loadRuntimeAiSelectionsSettled = async (
     };
   });
 };
+
+/**
+ * 任一用途的检测请求被服务端明确拒绝（会话失效/无权限）时不应继续后台轮询，
+ * 待用户重新登录或点击"重新检测"后再发起。
+ */
+export const hasRejectedRuntimeAiRequest = (
+  results: readonly RuntimeAiPurposeLoadResult[]
+) => results.some(result => result.kind === "request-rejected");
 
 export const getRuntimeAiPurposeResult = (
   results: readonly RuntimeAiPurposeLoadResult[],
