@@ -61,8 +61,15 @@ public class AuthTokenService : IAuthTokenService
             commonClaims.Add(new Claim("permission", permission));
         }
 
+        // jti 保证每次签发的令牌唯一：JWT 时间声明只精确到秒，同一秒内为同一用户刷新时
+        // 否则会得到与旧令牌逐字节相同的 access token，无法区分新旧令牌。
         var accessToken = CreateToken(
-            claims: [.. commonClaims, new Claim(TokenTypeClaim, "access")],
+            claims:
+            [
+                .. commonClaims,
+                new Claim(TokenTypeClaim, "access"),
+                new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString("N"))
+            ],
             expires: accessExpires);
 
         var refreshToken = CreateOpaqueRefreshToken();
