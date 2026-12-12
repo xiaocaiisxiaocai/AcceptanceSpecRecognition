@@ -250,6 +250,8 @@ public sealed class AuthDataScopeService : IAuthDataScopeService
     {
         // 组织树缓存按公司维度缓存，并用数量与最后更新时间组成版本戳，
         // 避免每次数据范围计算都扫描组织表。
+        // GroupBy 常量键至多产生一组：用 SingleOrDefault 表达"至多一行"，
+        // 避免 First 无 OrderBy 的不确定性告警（EF CoreEventId 10103）。
         var stamp = await _dbContext.OrgUnits
             .AsNoTracking()
             .Where(org => org.CompanyId == companyId)
@@ -257,7 +259,7 @@ public sealed class AuthDataScopeService : IAuthDataScopeService
             .Select(group => new OrgUnitTreeCacheStamp(
                 group.Count(),
                 group.Max(org => org.UpdatedAt ?? org.CreatedAt)))
-            .FirstOrDefaultAsync(cancellationToken)
+            .SingleOrDefaultAsync(cancellationToken)
             ?? new OrgUnitTreeCacheStamp(0, DateTime.MinValue);
 
         var cacheKey = $"auth-org-tree:{companyId}:{stamp.Count}:{stamp.LastChangedAtUtc.Ticks}";
