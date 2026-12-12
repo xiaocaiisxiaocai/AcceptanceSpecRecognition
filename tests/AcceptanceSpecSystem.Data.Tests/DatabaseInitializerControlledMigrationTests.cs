@@ -1,4 +1,4 @@
-using AcceptanceSpecSystem.Data.Context;
+﻿using AcceptanceSpecSystem.Data.Context;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 
@@ -10,6 +10,8 @@ public sealed class DatabaseInitializerControlledMigrationTests
     public void MigrationCatalog_ShouldClassifyKnownDataRewritesAsDestructive()
     {
         DatabaseInitializer.ClassifyMigration(DatabaseInitializer.ControlledCollationMigrationId)
+            .Should().Be(DatabaseMigrationRisk.Destructive);
+        DatabaseInitializer.ClassifyMigration(DatabaseInitializer.ControlledTextColumnCollationMigrationId)
             .Should().Be(DatabaseMigrationRisk.Destructive);
         DatabaseInitializer.ClassifyMigration("20260719170000_BackfillDocumentTemplateRegions")
             .Should().Be(DatabaseMigrationRisk.Destructive);

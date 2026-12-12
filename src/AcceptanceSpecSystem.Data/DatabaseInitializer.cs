@@ -9,6 +9,7 @@ namespace AcceptanceSpecSystem.Data;
 public static class DatabaseInitializer
 {
     public const string ControlledCollationMigrationId = "20260711010000_EnforceDatabaseCollation";
+    public const string ControlledTextColumnCollationMigrationId = "20261212012351_EnforceTextColumnCollation";
     public const int ControlledMigrationCommandTimeoutSeconds = 1800;
     private static readonly HashSet<string> DestructiveMigrationIds = new(StringComparer.Ordinal)
     {
@@ -32,6 +33,7 @@ public static class DatabaseInitializer
         "20260728090000_RestoreDocumentTemplateFingerprintUniqueIndex",
         "20260730120000_RemoveRedundantCustomerLearnedColumnRules",
         "20260731143000_MoveOperationalDataToElectricalControlDepartment",
+        ControlledTextColumnCollationMigrationId,
     };
     private static readonly HashSet<string> SafeMigrationIds = new(StringComparer.Ordinal)
     {

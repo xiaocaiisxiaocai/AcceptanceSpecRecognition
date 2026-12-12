@@ -1,8 +1,9 @@
-using AcceptanceSpecSystem.Data.Entities;
+﻿using AcceptanceSpecSystem.Data.Entities;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
+using Pomelo.EntityFrameworkCore.MySql.Infrastructure;
 
 namespace AcceptanceSpecSystem.Data.Context;
 
@@ -215,6 +216,17 @@ public class AppDbContext : DbContext
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+
+        // MySQL 下显式声明表/列字符集与排序规则：Pomelo 为文本列生成 "CHARACTER SET utf8mb4" 时若不带
+        // COLLATE，MySQL 8 会落到该字符集默认的 utf8mb4_0900_ai_ci，而不是库默认的 utf8mb4_unicode_ci。
+        // 库级排序规则已由 20260711010000_EnforceDatabaseCollation 固定为同一值，这里一并声明以保持模型一致
+        // （Pomelo 只接受已定义的 DelegationModes 值，不支持"表|列"组合）。
+        // SQLite 测试库不支持该排序规则，仅在 MySQL provider 下生效（模型缓存按 provider 隔离）。
+        if (IsMySqlProvider())
+        {
+            modelBuilder.HasCharSet(CharSet.Utf8Mb4, DelegationModes.ApplyToAll);
+            modelBuilder.UseCollation(MySqlTextCollation, DelegationModes.ApplyToAll);
+        }
 
         // Customer配置
         modelBuilder.Entity<Customer>(entity =>
@@ -933,6 +945,11 @@ public class AppDbContext : DbContext
                 throw new WordFileReferenceUnavailableException(id);
         }
     }
+
+    /// <summary>
+    /// MySQL 全库统一的文本排序规则。
+    /// </summary>
+    public const string MySqlTextCollation = "utf8mb4_unicode_ci";
 
     private bool IsMySqlProvider() =>
         Database.ProviderName?.Contains("MySql", StringComparison.OrdinalIgnoreCase) == true;
