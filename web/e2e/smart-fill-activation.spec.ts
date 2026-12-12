@@ -154,6 +154,17 @@ test("智能填充 keep-alive 返回时先核对任务状态并按状态恢复",
       columnCount: 4
     })
   );
+  // 侧边预览加载后会生成结构确认草稿，此时"确认所选 Sheet"会先提交确认；未 mock 时合成令牌被 401 拒绝，
+  // 是否触发取决于点击与草稿生成的先后，因此需固定返回确认成功。
+  await page.route(/\/api\/smart-config\/confirm$/, route =>
+    fulfillApi(route, {
+      templateSaved: true,
+      templateId: 1,
+      learnedRuleCount: 0,
+      promotedGlobalRuleCount: 0,
+      learningSucceeded: true
+    })
+  );
   await page.route(/\/api\/smart-config\/recognize$/, route =>
     fulfillApi(route, {
       fileId: 9,
