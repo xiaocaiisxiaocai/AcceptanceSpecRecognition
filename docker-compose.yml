@@ -49,6 +49,7 @@ services:
       ApiRateLimits__AiHeavy__WindowSeconds: ${API_RATE_LIMIT_AI_HEAVY_WINDOW_SECONDS:-60}
       SemanticKernel__OllamaKeepAlive: ${AI_OLLAMA_KEEP_ALIVE:--1}
       AiServiceReadiness__ProbeTimeoutSeconds: ${AI_READINESS_PROBE_TIMEOUT_SECONDS:-20}
+      AiServiceReadiness__AvailableRefreshSeconds: ${AI_READINESS_AVAILABLE_REFRESH_SECONDS:-180}
       AiServiceReadiness__PreloadOnStartup: ${AI_PRELOAD_ON_STARTUP:-true}
       Cors__AllowedOrigins__0: ${CORS_ORIGIN_0:?CORS_ORIGIN_0 must be set}
       Cors__AllowedOrigins__1: ${CORS_ORIGIN_1:-}

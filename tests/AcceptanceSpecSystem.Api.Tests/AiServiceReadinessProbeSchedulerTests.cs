@@ -1,4 +1,4 @@
-﻿using AcceptanceSpecSystem.Api.Services;
+using AcceptanceSpecSystem.Api.Services;
 using AcceptanceSpecSystem.Application.Contracts;
 using AcceptanceSpecSystem.Application.Options;
 using AcceptanceSpecSystem.Application.Services;
@@ -12,6 +12,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.SemanticKernel;
 using Microsoft.SemanticKernel.ChatCompletion;
+using Microsoft.SemanticKernel.Connectors.OpenAI;
 using CoreAiServiceConfig = AcceptanceSpecSystem.Core.AI.Models.AiServiceConfigModel;
 using CoreAiServicePurpose = AcceptanceSpecSystem.Core.AI.Models.AiServicePurpose;
 using DataAiServicePurpose = AcceptanceSpecSystem.Data.Entities.AiServicePurpose;
@@ -28,7 +29,8 @@ public sealed class AiServiceReadinessProbeSchedulerTests
         {
             MaxConcurrentProbes = 1,
             ProbeTimeoutSeconds = 30,
-            StatusTtlSeconds = 60
+            StatusTtlSeconds = 60,
+            AvailableRefreshSeconds = 60
         });
         var registry = new AiServiceReadinessRegistry(TimeProvider.System, options);
         var chat = new BlockingChatCompletionService();
@@ -81,7 +83,8 @@ public sealed class AiServiceReadinessProbeSchedulerTests
         {
             MaxConcurrentProbes = 1,
             ProbeTimeoutSeconds = 30,
-            StatusTtlSeconds = 60
+            StatusTtlSeconds = 60,
+            AvailableRefreshSeconds = 60
         });
         var registry = new AiServiceReadinessRegistry(TimeProvider.System, options);
         var lifetime = new TestHostApplicationLifetime();
@@ -132,7 +135,8 @@ public sealed class AiServiceReadinessProbeSchedulerTests
         {
             MaxConcurrentProbes = 1,
             ProbeTimeoutSeconds = 2,
-            StatusTtlSeconds = 60
+            StatusTtlSeconds = 60,
+            AvailableRefreshSeconds = 60
         });
         var registry = new AiServiceReadinessRegistry(TimeProvider.System, options);
         var chat = new RecordingChatCompletionService();
@@ -168,7 +172,8 @@ public sealed class AiServiceReadinessProbeSchedulerTests
         {
             MaxConcurrentProbes = 1,
             ProbeTimeoutSeconds = 2,
-            StatusTtlSeconds = 60
+            StatusTtlSeconds = 60,
+            AvailableRefreshSeconds = 60
         });
         var registry = new AiServiceReadinessRegistry(TimeProvider.System, options);
         var embedding = new RecordingEmbeddingGenerator([0.1f, 0.2f, 0.3f]);
@@ -209,7 +214,8 @@ public sealed class AiServiceReadinessProbeSchedulerTests
         {
             MaxConcurrentProbes = 1,
             ProbeTimeoutSeconds = 2,
-            StatusTtlSeconds = 60
+            StatusTtlSeconds = 60,
+            AvailableRefreshSeconds = 60
         });
         var registry = new AiServiceReadinessRegistry(TimeProvider.System, options);
         var lifetime = new TestHostApplicationLifetime();
@@ -274,6 +280,41 @@ public sealed class AiServiceReadinessProbeSchedulerTests
         await scheduler.StopAsync(CancellationToken.None);
     }
 
+    [Fact]
+    public async Task LlmProbe_ShouldLimitOutputToOneToken()
+    {
+        var (registry, _, options) = CreateRefreshRegistry();
+        var chat = new SettingsRecordingChatCompletionService(rejectLimitedRequest: false);
+        await using var scheduler = CreateScheduler(registry, chat, options);
+        await scheduler.StartAsync(CancellationToken.None);
+
+        registry.TryMarkChecking(401, CoreAiServicePurpose.Llm, out var generation).Should().BeTrue();
+        scheduler.RequestProbe(CreateConfig(401), CoreAiServicePurpose.Llm, generation);
+
+        await WaitForStateAsync(registry, 401, AiServiceReadinessState.Available);
+        chat.Settings.Should().ContainSingle();
+        chat.Settings[0].Should().BeOfType<OpenAIPromptExecutionSettings>()
+            .Which.MaxTokens.Should().Be(1);
+        await scheduler.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task LlmProbe_WhenOutputLimitRejected_ShouldFallbackToUnlimitedProbe()
+    {
+        var (registry, _, options) = CreateRefreshRegistry();
+        var chat = new SettingsRecordingChatCompletionService(rejectLimitedRequest: true);
+        await using var scheduler = CreateScheduler(registry, chat, options);
+        await scheduler.StartAsync(CancellationToken.None);
+
+        registry.TryMarkChecking(402, CoreAiServicePurpose.Llm, out var generation).Should().BeTrue();
+        scheduler.RequestProbe(CreateConfig(402), CoreAiServicePurpose.Llm, generation);
+
+        await WaitForStateAsync(registry, 402, AiServiceReadinessState.Available);
+        chat.Settings.Should().HaveCount(2, "输出上限被拒绝（400）时退回一次不限输出的探测");
+        chat.Settings[1].Should().BeNull();
+        await scheduler.StopAsync(CancellationToken.None);
+    }
+
     private static (AiServiceReadinessRegistry Registry, MutableClock Clock, IOptions<AiServiceReadinessOptions> Options)
         CreateRefreshRegistry()
     {
@@ -281,7 +322,8 @@ public sealed class AiServiceReadinessProbeSchedulerTests
         {
             MaxConcurrentProbes = 1,
             ProbeTimeoutSeconds = 5,
-            StatusTtlSeconds = 60
+            StatusTtlSeconds = 60,
+            AvailableRefreshSeconds = 60
         });
         var clock = new MutableClock(DateTimeOffset.Parse("2026-12-12T00:00:00Z"));
         return (new AiServiceReadinessRegistry(clock, options), clock, options);
@@ -568,6 +610,46 @@ public sealed class AiServiceReadinessProbeSchedulerTests
             while (DateTime.UtcNow < timeoutAt && CallCount < expected)
                 await Task.Delay(20);
             CallCount.Should().BeGreaterThanOrEqualTo(expected);
+        }
+    }
+
+    private sealed class SettingsRecordingChatCompletionService(bool rejectLimitedRequest) : IChatCompletionService
+    {
+        private readonly object _gate = new();
+        private readonly List<PromptExecutionSettings?> _settings = [];
+
+        public IReadOnlyList<PromptExecutionSettings?> Settings
+        {
+            get { lock (_gate) return [.. _settings]; }
+        }
+
+        public IReadOnlyDictionary<string, object?> Attributes { get; } =
+            new Dictionary<string, object?>();
+
+        public Task<IReadOnlyList<ChatMessageContent>> GetChatMessageContentsAsync(
+            ChatHistory chatHistory,
+            PromptExecutionSettings? executionSettings = null,
+            Kernel? kernel = null,
+            CancellationToken cancellationToken = default)
+        {
+            lock (_gate) _settings.Add(executionSettings);
+            if (rejectLimitedRequest && executionSettings is OpenAIPromptExecutionSettings { MaxTokens: not null })
+                throw new HttpOperationException(HttpStatusCode.BadRequest, null, "max_tokens unsupported", null);
+
+            IReadOnlyList<ChatMessageContent> result =
+                [new ChatMessageContent(AuthorRole.Assistant, "p")];
+            return Task.FromResult(result);
+        }
+
+        public async IAsyncEnumerable<StreamingChatMessageContent> GetStreamingChatMessageContentsAsync(
+            ChatHistory chatHistory,
+            PromptExecutionSettings? executionSettings = null,
+            Kernel? kernel = null,
+            [System.Runtime.CompilerServices.EnumeratorCancellation]
+            CancellationToken cancellationToken = default)
+        {
+            yield return new StreamingChatMessageContent(AuthorRole.Assistant, "p");
+            await Task.CompletedTask;
         }
     }
 

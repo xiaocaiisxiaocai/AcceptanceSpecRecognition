@@ -219,6 +219,7 @@ internal sealed class OllamaNativeChatCompletionService : IChatCompletionService
         var temperature = 0d;
         var seed = DefaultSeed;
         double? topP = null;
+        int? numPredict = null;
 
         if (executionSettings is Microsoft.SemanticKernel.Connectors.OpenAI.OpenAIPromptExecutionSettings openAi)
         {
@@ -228,13 +229,17 @@ internal sealed class OllamaNativeChatCompletionService : IChatCompletionService
                 seed = (int)openAi.Seed.Value;
             if (openAi.TopP.HasValue)
                 topP = openAi.TopP.Value;
+            // 仅在上层显式限制输出长度时下发（如 readiness 最小探测），业务调用保持模型默认。
+            if (openAi.MaxTokens is > 0)
+                numPredict = openAi.MaxTokens.Value;
         }
 
         return new OllamaOptions
         {
             Temperature = temperature,
             Seed = seed,
-            TopP = topP
+            TopP = topP,
+            NumPredict = numPredict
         };
     }
 
@@ -295,7 +300,9 @@ internal sealed class OllamaNativeChatCompletionService : IChatCompletionService
         if (response.IsSuccessStatusCode)
             return;
 
-        throw new InvalidOperationException($"Ollama 返回 {((int)response.StatusCode)}: {TrimMessage(body)}");
+        throw new AiServiceHttpException(
+            response.StatusCode,
+            $"Ollama 返回 {((int)response.StatusCode)}: {TrimMessage(body)}");
     }
 
     private static CancellationTokenSource CreateRequestCancellationTokenSource(CancellationToken cancellationToken)
@@ -368,6 +375,9 @@ internal sealed class OllamaNativeChatCompletionService : IChatCompletionService
 
         [JsonPropertyName("top_p")]
         public double? TopP { get; init; }
+
+        [JsonPropertyName("num_predict")]
+        public int? NumPredict { get; init; }
     }
 
     private sealed class OllamaMessage

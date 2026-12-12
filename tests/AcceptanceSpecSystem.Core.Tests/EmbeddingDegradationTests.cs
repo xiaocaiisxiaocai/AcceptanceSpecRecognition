@@ -263,7 +263,7 @@ public class EmbeddingDegradationTests
             IEnumerable<string> values,
             EmbeddingGenerationOptions? options = null,
             CancellationToken cancellationToken = default) =>
-            throw new HttpRequestException("unavailable");
+            throw new HttpRequestException(HttpRequestError.ConnectionError, "unavailable");
     }
 
     private sealed class RecordingRuntimeStatusReporter : IAiServiceRuntimeStatusReporter

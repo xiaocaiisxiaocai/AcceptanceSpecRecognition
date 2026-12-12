@@ -1,4 +1,4 @@
-﻿using System.Collections.Concurrent;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text.Json;
 using System.Threading.Channels;
@@ -8,7 +8,9 @@ using AcceptanceSpecSystem.Application.Services;
 using AcceptanceSpecSystem.Core.AI.SemanticKernel;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Options;
+using Microsoft.SemanticKernel;
 using Microsoft.SemanticKernel.ChatCompletion;
+using Microsoft.SemanticKernel.Connectors.OpenAI;
 using CoreAiServiceConfig = AcceptanceSpecSystem.Core.AI.Models.AiServiceConfigModel;
 using CoreAiServicePurpose = AcceptanceSpecSystem.Core.AI.Models.AiServicePurpose;
 using CoreAiServiceType = AcceptanceSpecSystem.Core.AI.Models.AiServiceType;
@@ -179,11 +181,7 @@ public sealed class AiServiceReadinessProbeScheduler :
             if (request.Purpose == CoreAiServicePurpose.Llm)
             {
                 var chat = _factory.CreateChatCompletionService(coreConfig);
-                var history = new ChatHistory();
-                history.AddUserMessage("ping");
-                var message = await chat.GetChatMessageContentAsync(
-                    history,
-                    cancellationToken: timeout.Token);
+                var message = await ProbeChatAsync(chat, timeout.Token);
                 if (message is null)
                     throw new InvalidOperationException("AI LLM 探测未返回消息");
             }
@@ -246,6 +244,45 @@ public sealed class AiServiceReadinessProbeScheduler :
             RequestProbe(request.Config, request.Purpose, confirmationGeneration);
         }
     }
+
+    /// <summary>
+    /// 以最小输出（1 token）完成一次真实推理，证明模型可用且尽量少占推理资源。
+    /// 部分兼容服务或推理模型会以请求侧错误拒绝过小的输出上限，此时退回不限输出的探测。
+    /// </summary>
+    private static async Task<ChatMessageContent?> ProbeChatAsync(
+        IChatCompletionService chat,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await chat.GetChatMessageContentAsync(
+                CreateProbeHistory(),
+                CreateMinimalProbeSettings(),
+                cancellationToken: cancellationToken);
+        }
+        catch (Exception ex) when (
+            !cancellationToken.IsCancellationRequested &&
+            AiServiceFailureClassifier.Classify(ex) == AiServiceFailureKind.RequestRejected)
+        {
+            return await chat.GetChatMessageContentAsync(
+                CreateProbeHistory(),
+                cancellationToken: cancellationToken);
+        }
+    }
+
+    private static ChatHistory CreateProbeHistory()
+    {
+        var history = new ChatHistory();
+        history.AddUserMessage("ping");
+        return history;
+    }
+
+    // 每次新建：执行设置可能被连接器冻结或补写，不跨并发探测共享实例。
+    private static OpenAIPromptExecutionSettings CreateMinimalProbeSettings() => new()
+    {
+        MaxTokens = 1,
+        Temperature = 0
+    };
 
     private async Task EnsureOllamaModelExistsAsync(
         AiServiceProbeConfig config,

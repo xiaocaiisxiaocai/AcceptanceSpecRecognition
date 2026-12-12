@@ -119,10 +119,12 @@ public class SemanticKernelEmbeddingService : IEmbeddingService
             }
             catch (Exception ex)
             {
-                _runtimeStatusReporter.ReportUnavailableIfCurrent(
+                // 按失败性质回写：服务故障计入连续失败，限流/请求侧 4xx 不计，超时等无法判断的只请求确认探测。
+                _runtimeStatusReporter.ReportCallFailureIfCurrent(
                     cfg.Id,
                     AiServicePurpose.Embedding,
-                    readinessGeneration);
+                    readinessGeneration,
+                    ex);
                 errors.Add($"{cfg.Name}: {ex.Message}");
                 _logger.LogWarning("Embedding 生成失败: {Name}, exceptionType={ExceptionType}", cfg.Name, ex.GetType().Name);
             }
@@ -200,10 +202,12 @@ public class SemanticKernelEmbeddingService : IEmbeddingService
             }
             catch (Exception ex)
             {
-                _runtimeStatusReporter.ReportUnavailableIfCurrent(
+                // 按失败性质回写：服务故障计入连续失败，限流/请求侧 4xx 不计，超时等无法判断的只请求确认探测。
+                _runtimeStatusReporter.ReportCallFailureIfCurrent(
                     cfg.Id,
                     AiServicePurpose.Embedding,
-                    readinessGeneration);
+                    readinessGeneration,
+                    ex);
                 errors.Add($"{cfg.Name}: {ex.Message}");
                 _logger.LogWarning("Embedding 生成失败: {Name}, exceptionType={ExceptionType}", cfg.Name, ex.GetType().Name);
             }

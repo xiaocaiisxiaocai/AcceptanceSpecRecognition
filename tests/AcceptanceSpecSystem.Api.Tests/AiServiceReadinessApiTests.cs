@@ -166,6 +166,7 @@ public sealed class AiServiceReadinessApiTests
             Microsoft.Extensions.Options.Options.Create(new AiServiceReadinessOptions
             {
                 StatusTtlSeconds = 2,
+                AvailableRefreshSeconds = 10,
                 ProbeTimeoutSeconds = 1
             }));
         registry.ReportAvailable(1, CoreAiServicePurpose.Llm);
@@ -175,11 +176,15 @@ public sealed class AiServiceReadinessApiTests
         registry.GetSnapshot(2, CoreAiServicePurpose.Llm).State.Should().Be(AiServiceReadinessState.Unavailable);
         clock.Advance(TimeSpan.FromSeconds(3));
 
+        // 不可用状态按短 TTL 过期以便尽快重新探测；可用状态使用独立的、更长的复检间隔。
+        registry.GetSnapshot(2, CoreAiServicePurpose.Llm).State.Should().Be(AiServiceReadinessState.Unknown);
+        registry.IsRefreshDue(registry.GetSnapshot(1, CoreAiServicePurpose.Llm)).Should().BeFalse();
+        clock.Advance(TimeSpan.FromSeconds(8));
+
         // 已确认可用的服务到期后保持可用、仅标记待复检，避免前端反复回到"检测中"。
         var available = registry.GetSnapshot(1, CoreAiServicePurpose.Llm);
         available.State.Should().Be(AiServiceReadinessState.Available);
         registry.IsRefreshDue(available).Should().BeTrue();
-        registry.GetSnapshot(2, CoreAiServicePurpose.Llm).State.Should().Be(AiServiceReadinessState.Unknown);
     }
 
     [Fact]

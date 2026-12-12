@@ -2,12 +2,12 @@
 
 ### Requirement: 可用状态到期后台复检
 
-系统 SHALL 在 AI 服务某用途经真实调用确认可用后持续报告其为 available，直至复检或真实调用连续失败；状态超过 `StatusTtlSeconds` 时系统 SHALL 在查询时返回 available 并在后台登记至多一个复检，不得因到期而向查询方返回 checking。
+系统 SHALL 在 AI 服务某用途经真实调用确认可用后持续报告其为 available，直至复检或真实调用连续失败；状态超过可用复检间隔（`AvailableRefreshSeconds`）时系统 SHALL 在查询时返回 available 并在后台登记至多一个复检，不得因到期而向查询方返回 checking。
 
 #### Scenario: 可用状态到期后查询
 
 - **GIVEN** 某服务的 Embedding 用途已确认可用
-- **AND** 距最近一次成功已超过 `StatusTtlSeconds`
+- **AND** 距最近一次成功已超过 `AvailableRefreshSeconds`
 - **WHEN** 客户端多次查询 `/api/ai-services/selection?purpose=embedding`
 - **THEN** 每次均返回 `available`
 - **AND** 系统仅登记一次后台复检

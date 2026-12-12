@@ -119,7 +119,8 @@ internal sealed class OllamaNativeEmbeddingGenerator
         if (response.IsSuccessStatusCode)
             return;
 
-        throw new InvalidOperationException(
+        throw new AiServiceHttpException(
+            response.StatusCode,
             $"Ollama Embedding 返回 {((int)response.StatusCode)}: {TrimMessage(body)}");
     }
 

@@ -85,6 +85,32 @@ public sealed class AiServiceReadinessRefreshTests
     }
 
     [Fact]
+    public void Registry_RequestConfirmation_ShouldScheduleRecheckWithoutCountingFailure()
+    {
+        var registry = CreateRegistry(new MutableClock(Start));
+        registry.ReportAvailable(7, CoreAiServicePurpose.Llm);
+        var generation = registry.GetSnapshot(7, CoreAiServicePurpose.Llm).Generation;
+
+        // 超时等无法判断的失败：不计入连续失败，只请求一次确认探测。
+        registry.RequestConfirmationIfCurrent(7, CoreAiServicePurpose.Llm, generation);
+        registry.RequestConfirmationIfCurrent(7, CoreAiServicePurpose.Llm, generation);
+
+        var snapshot = registry.GetSnapshot(7, CoreAiServicePurpose.Llm);
+        snapshot.State.Should().Be(AiServiceReadinessState.Available);
+        snapshot.ConsecutiveFailures.Should().Be(0);
+        snapshot.NeedsConfirmation.Should().BeTrue();
+        registry.IsRefreshDue(snapshot).Should().BeTrue();
+
+        // 过期代次（配置已变更）的确认请求应被忽略。
+        registry.ReportAvailable(8, CoreAiServicePurpose.Llm);
+        var stale = registry.GetSnapshot(8, CoreAiServicePurpose.Llm).Generation;
+        registry.Invalidate(8);
+        registry.ReportAvailable(8, CoreAiServicePurpose.Llm);
+        registry.RequestConfirmationIfCurrent(8, CoreAiServicePurpose.Llm, stale);
+        registry.GetSnapshot(8, CoreAiServicePurpose.Llm).NeedsConfirmation.Should().BeFalse();
+    }
+
+    [Fact]
     public void Registry_PreviouslyAvailableService_ShouldNeedTwoConsecutiveFailuresBeforeUnavailable()
     {
         var registry = CreateRegistry(new MutableClock(Start));
@@ -154,6 +180,7 @@ public sealed class AiServiceReadinessRefreshTests
         new(clock, Microsoft.Extensions.Options.Options.Create(new AiServiceReadinessOptions
         {
             StatusTtlSeconds = 30,
+            AvailableRefreshSeconds = 30,
             ProbeTimeoutSeconds = 20
         }));
 
