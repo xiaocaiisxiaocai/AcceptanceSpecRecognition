@@ -1,4 +1,5 @@
--- 在 20260711010000_EnforceDatabaseCollation 前执行。
+-- 在 20260711010000_EnforceDatabaseCollation 与 20261212012351_EnforceTextColumnCollation 前执行
+-- （两者都会把表转换为 utf8mb4_unicode_ci，预检逻辑相同，同一维护窗口内执行一次即可）。
 -- 失败时 SIGNAL 会使 mysql 客户端以非零状态退出。
 -- 读取全局事务与锁等待需要 PROCESS 权限；应使用容器内 root/运维账号，禁止给应用账号扩权。
 SET @target_schema = DATABASE();

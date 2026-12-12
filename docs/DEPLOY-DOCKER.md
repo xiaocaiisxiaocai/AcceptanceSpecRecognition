@@ -46,7 +46,7 @@ docker compose run --rm --no-deps --user 0 --entrypoint sh api -c \
 
 ### 已有数据库升级：受控排序规则迁移
 
-`20260711010000_EnforceDatabaseCollation` 会重写历史表，API 常规启动会主动拒绝在已有数据库上自动执行。升级时必须先完成数据库备份和恢复抽检，并在维护窗口执行：
+`20260711010000_EnforceDatabaseCollation` 与 `20261212012351_EnforceTextColumnCollation` 会重写历史表，API 常规启动会主动拒绝在已有数据库上自动执行。后者把 7 月之后新建的表与新增文本列（含 `AcceptanceSpecs`、`ExecutionHistoryRecords`、`WordFiles` 共 10 张表）从 `utf8mb4_0900_ai_ci` 统一为 `utf8mb4_unicode_ci`，会整表重建这些表。两次迁移的预检与执行命令相同，未执行过前者的库在同一维护窗口内一并完成即可。升级时必须先完成数据库备份和恢复抽检，并在维护窗口执行：
 
 ```bash
 docker compose stop api
