@@ -10,6 +10,16 @@ const fulfillApi = (route: Route, data: unknown) =>
 
 const installSyntheticSession = async (page: Page) => {
   await installSyntheticBusinessOrgRoutes(page);
+  // AI 搜索执行前须确认可用的 Embedding 服务（waitForRuntimeAiSelection），合成会话直接给出可用服务。
+  await page.route(/\/api\/ai-services\/selection(?:\?.*)?$/, route =>
+    fulfillApi(route, {
+      status: "available",
+      serviceId: 903,
+      name: "E2E Embedding",
+      model: "synthetic-embedding",
+      message: ""
+    })
+  );
   await page.route(/\/login$/, route =>
     route.fulfill({
       contentType: "application/json",

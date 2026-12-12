@@ -292,7 +292,10 @@ test("慢速上传展示进度与处理阶段，主动取消后不显示失败",
     });
 
     await uploadZone.getByRole("button", { name: "停止等待" }).click();
-    await expect(uploadZone).toContainText("点击上传");
+    // 取消后回到空闲态：空闲态才渲染"选择文件"入口（上传/处理中显示进度与状态）。
+    await expect(
+      uploadZone.getByRole("button", { name: "选择文件", exact: true })
+    ).toBeVisible();
 
     await expect(page.locator(".el-message--error")).toHaveCount(0);
     await expect(uploadZone.locator(".upload-status__error")).toHaveCount(0);
