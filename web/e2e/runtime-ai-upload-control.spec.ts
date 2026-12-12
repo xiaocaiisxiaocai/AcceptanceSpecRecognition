@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { loginFromUi } from "./helpers/auth";
+import { installSyntheticBusinessOrgRoutes } from "./helpers/business-org";
 
 const startSlowUploadServer = async () => {
   let markUploadStarted!: () => void;
@@ -80,6 +81,7 @@ const startSlowUploadServer = async () => {
 };
 
 const installSyntheticSessionRoutes = async (page: Page) => {
+  await installSyntheticBusinessOrgRoutes(page);
   const permissions = [
     "*:*:*",
     "menu:data-import",
@@ -167,29 +169,30 @@ const installSyntheticSessionRoutes = async (page: Page) => {
 test("从 AI 配置页返回后 keep-alive 页面从不可用、检测中恢复为可用", async ({
   page
 }) => {
+  // e33dbc6 起 AI 辅助需要 LLM 与 Embedding 同时可用，两个用途按相同节奏从不可用经检测中恢复。
+  const services = {
+    llm: { label: "LLM", name: "E2E 可用 LLM", model: "synthetic-model" },
+    embedding: {
+      label: "Embedding",
+      name: "E2E 可用 Embedding",
+      model: "synthetic-embedding-model"
+    }
+  } as const;
   let returnedFromConfig = false;
-  let checksAfterReturn = 0;
+  const checksAfterReturn = { llm: 0, embedding: 0 };
   let selectionRequestCount = 0;
   await installSyntheticSessionRoutes(page);
   await page.route(/\/api\/ai-services\/selection(?:\?.*)?$/, async route => {
-    const purpose = new URL(route.request().url()).searchParams.get("purpose");
+    const purpose =
+      new URL(route.request().url()).searchParams.get("purpose") === "llm"
+        ? "llm"
+        : "embedding";
+    const service = services[purpose];
     selectionRequestCount += 1;
-
-    if (purpose !== "llm") {
-      await route.fulfill({
-        contentType: "application/json",
-        body: JSON.stringify({
-          code: 0,
-          message: "",
-          data: { status: "unavailable", message: "无可用 Embedding 服务" }
-        })
-      });
-      return;
-    }
 
     const status = !returnedFromConfig
       ? "unavailable"
-      : checksAfterReturn++ === 0
+      : checksAfterReturn[purpose]++ === 0
         ? "checking"
         : "available";
     await route.fulfill({
@@ -201,18 +204,17 @@ test("从 AI 配置页返回后 keep-alive 页面从不可用、检测中恢复�
           status === "available"
             ? {
                 status,
-                serviceId: 901,
-                name: "E2E 可用 LLM",
-                model: "synthetic-model",
+                serviceId: purpose === "llm" ? 901 : 902,
+                name: service.name,
+                model: service.model,
                 message: ""
               }
-            : {
-                status,
-                message:
-                  status === "checking"
-                    ? "正在检测 AI 服务可用性"
-                    : "当前没有运行可用的 LLM 服务"
-              }
+            : status === "checking"
+              ? { status }
+              : {
+                  status,
+                  message: `当前没有运行可用的 ${service.label} 服务`
+                }
       })
     });
   });
@@ -221,6 +223,7 @@ test("从 AI 配置页返回后 keep-alive 页面从不可用、检测中恢复�
   await page.goto("/#/data-import/import");
   const aiControl = page.locator(".structure-ai-control").last();
   await expect(aiControl).toContainText("当前没有运行可用的 LLM 服务");
+  await expect(aiControl).toContainText("当前没有运行可用的 Embedding 服务");
 
   await aiControl.getByRole("button", { name: "去配置 AI 服务" }).click();
   await expect(page).toHaveURL(/#\/config\/ai-services$/);
@@ -230,6 +233,7 @@ test("从 AI 配置页返回后 keep-alive 页面从不可用、检测中恢复�
   await expect(page).toHaveURL(/#\/data-import\/import$/);
   await expect(aiControl).toContainText("正在检测 LLM 服务可用性");
   await expect(aiControl).toContainText("E2E 可用 LLM", { timeout: 8_000 });
+  await expect(aiControl).toContainText("E2E 可用 Embedding");
   await expect(
     aiControl.getByText("synthetic-model", { exact: true })
   ).toBeVisible();
@@ -288,7 +292,10 @@ test("慢速上传展示进度与处理阶段，主动取消后不显示失败",
     });
 
     await uploadZone.getByRole("button", { name: "停止等待" }).click();
-    await expect(uploadZone).toContainText("点击上传");
+    // 取消后回到空闲态：空闲态才渲染"选择文件"入口（上传/处理中显示进度与状态）。
+    await expect(
+      uploadZone.getByRole("button", { name: "选择文件", exact: true })
+    ).toBeVisible();
 
     await expect(page.locator(".el-message--error")).toHaveCount(0);
     await expect(uploadZone.locator(".upload-status__error")).toHaveCount(0);

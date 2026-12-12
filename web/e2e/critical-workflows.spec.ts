@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { loginFromUi } from "./helpers/auth";
+import { ensureBusinessOrgSelected } from "./helpers/business-org";
 import { createSyntheticDocx } from "./helpers/synthetic-docx";
 
 type ApiEnvelope<T> = { code: number; data: T; message?: string };
@@ -25,6 +26,7 @@ test("数据导入页面使用合成 Word 完成上传和导入", async ({ page 
 
   await page.goto("/#/data-import/import");
   await expect(page.getByText("数据导入", { exact: true })).toBeVisible();
+  await ensureBusinessOrgSelected(page, accessToken);
   const uploadResponse = page.waitForResponse(
     response =>
       response.url().endsWith("/api/documents/upload") &&
@@ -89,6 +91,7 @@ test("合成 Word 完成上传、智能填充确认与结果下载契约", async
 
   await page.goto("/#/smart-fill/fill");
   await expect(page.getByText("智能填充", { exact: true })).toBeVisible();
+  const businessOrgUnitId = await ensureBusinessOrgSelected(page, accessToken);
   const uploadResponse = page.waitForResponse(
     response =>
       response.url().endsWith("/api/documents/upload") &&
@@ -123,6 +126,7 @@ test("合成 Word 完成上传、智能填充确认与结果下载契约", async
     await page.request.post("/api/specs", {
       headers,
       data: {
+        businessOrgUnitId,
         customerId: customer.id,
         processId: process.id,
         project: "E2E-P1",

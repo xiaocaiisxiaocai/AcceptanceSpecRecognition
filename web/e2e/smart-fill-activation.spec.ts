@@ -1,5 +1,6 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
 import { loginFromUi } from "./helpers/auth";
+import { installSyntheticBusinessOrgRoutes } from "./helpers/business-org";
 
 const fulfillApi = (route: Route, data: unknown) =>
   route.fulfill({
@@ -8,6 +9,7 @@ const fulfillApi = (route: Route, data: unknown) =>
   });
 
 const installSyntheticSession = async (page: Page) => {
+  await installSyntheticBusinessOrgRoutes(page);
   await page.route(/\/login$/, route =>
     route.fulfill({
       contentType: "application/json",
@@ -141,6 +143,27 @@ test("智能填充 keep-alive 返回时先核对任务状态并按状态恢复",
         usedRangeStartColumn: 1
       }
     ])
+  );
+  // 结构侧边预览（576aefb）会读取表格预览；合成令牌访问真实 API 会被 401 拒绝并触发刷新。
+  await page.route(/\/api\/documents\/9\/tables\/0\/preview(?:\?.*)?$/, route =>
+    fulfillApi(route, {
+      tableIndex: 0,
+      headers: ["项目", "规格", "验收", "备注"],
+      rows: [["保留任务项目", "保留任务规格", "", ""]],
+      totalRows: 1,
+      columnCount: 4
+    })
+  );
+  // 侧边预览加载后会生成结构确认草稿，此时"确认所选 Sheet"会先提交确认；未 mock 时合成令牌被 401 拒绝，
+  // 是否触发取决于点击与草稿生成的先后，因此需固定返回确认成功。
+  await page.route(/\/api\/smart-config\/confirm$/, route =>
+    fulfillApi(route, {
+      templateSaved: true,
+      templateId: 1,
+      learnedRuleCount: 0,
+      promotedGlobalRuleCount: 0,
+      learningSucceeded: true
+    })
   );
   await page.route(/\/api\/smart-config\/recognize$/, route =>
     fulfillApi(route, {
@@ -332,6 +355,11 @@ test("智能填充 keep-alive 返回时先核对任务状态并按状态恢复",
     .getByRole("button", { name: "下一步：预览确认", exact: true })
     .click();
   await page.getByRole("button", { name: "执行填充", exact: true }).click();
+  // fb8ba29 起执行填充前须确认验收规格写库方式；本用例只关注任务状态恢复，选择不写库直接填充。
+  await page
+    .getByRole("dialog", { name: "确认验收规格写库方式" })
+    .getByRole("button", { name: "全部跳过并执行填充", exact: true })
+    .click();
   await expect(
     page.getByRole("button", { name: "重新下载", exact: true })
   ).toBeVisible();
