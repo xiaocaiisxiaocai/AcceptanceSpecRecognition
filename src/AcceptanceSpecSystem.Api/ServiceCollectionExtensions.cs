@@ -96,6 +96,7 @@ public static class ApiServiceCollectionExtensions
         services.AddOptions<AiServiceReadinessOptions>()
             .Bind(configuration.GetSection(AiServiceReadinessOptions.SectionName))
             .Validate(options => options.StatusTtlSeconds > 0, "AI readiness TTL 必须大于 0")
+            .Validate(options => options.AvailableRefreshSeconds > 0, "AI readiness 可用复检间隔必须大于 0")
             .Validate(options => options.ProbeTimeoutSeconds > 0, "AI readiness 探测超时必须大于 0")
             .Validate(options => options.MaxConcurrentProbes > 0, "AI readiness 并发必须大于 0")
             .ValidateOnStart();

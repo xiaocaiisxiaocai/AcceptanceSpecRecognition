@@ -92,11 +92,13 @@ HTTP 只适用于受信任的隔离内网，不得暴露到互联网或不可信
 ```env
 AI_OLLAMA_KEEP_ALIVE=-1
 AI_READINESS_PROBE_TIMEOUT_SECONDS=20
+AI_READINESS_AVAILABLE_REFRESH_SECONDS=180
 AI_PRELOAD_ON_STARTUP=true
 ```
 
 - `AI_OLLAMA_KEEP_ALIVE=-1` 会让应用的 Chat 与 Embedding 请求都要求模型永久驻留；仅当 GPU 能同时容纳已启用模型时使用。
 - `AI_READINESS_PROBE_TIMEOUT_SECONDS` 应大于目标机器从冷态加载模型并完成最小调用的实测时间。
+- `AI_READINESS_AVAILABLE_REFRESH_SECONDS` 是已确认可用的 AI 服务的后台复检间隔：到期后界面仍显示可用，有人使用时才以最小调用静默复检；连续两次失败才判为不可用。调小会更快发现宕机，但会更频繁占用推理资源。
 - `AI_PRELOAD_ON_STARTUP=true` 会在 API 启动后后台预热优先 LLM 与 Embedding；失败不会阻断非 AI 功能。
 - Ollama Endpoint 仍在系统的 AI 服务配置页维护，Docker 主机必须能够访问该内网地址。
 

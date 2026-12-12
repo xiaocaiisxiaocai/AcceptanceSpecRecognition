@@ -96,10 +96,12 @@ public partial class LlmMatchingAssistService
             }
             catch (Exception ex)
             {
-                _runtimeStatusReporter.ReportUnavailableIfCurrent(
+                // 按失败性质回写：服务故障计入连续失败，限流/请求侧 4xx 不计，超时等无法判断的只请求确认探测。
+                _runtimeStatusReporter.ReportCallFailureIfCurrent(
                     cfg.Id,
                     AiServicePurpose.Llm,
-                    readinessGeneration);
+                    readinessGeneration,
+                    ex);
                 errors.Add($"{cfg.Name}: {ex.GetType().Name}");
                 _logger.LogWarning(
                     "LLM 调用失败: {Name}, exceptionType={ExceptionType}, traceId={TraceId}",
@@ -205,10 +207,12 @@ public partial class LlmMatchingAssistService
             }
             catch (Exception ex)
             {
-                _runtimeStatusReporter.ReportUnavailableIfCurrent(
+                // 按失败性质回写：服务故障计入连续失败，限流/请求侧 4xx 不计，超时等无法判断的只请求确认探测。
+                _runtimeStatusReporter.ReportCallFailureIfCurrent(
                     cfg.Id,
                     AiServicePurpose.Llm,
-                    readinessGeneration);
+                    readinessGeneration,
+                    ex);
                 errors.Add($"{cfg.Name}: {ex.GetType().Name}");
                 _logger.LogWarning(
                     "LLM 流式调用失败: {Name}, exceptionType={ExceptionType}, traceId={TraceId}",

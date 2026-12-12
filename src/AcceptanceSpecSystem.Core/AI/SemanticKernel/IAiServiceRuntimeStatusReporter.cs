@@ -21,6 +21,13 @@ public interface IAiServiceRuntimeStatusReporter
         AiServicePurpose purpose,
         long expectedGeneration,
         string? message = null) => ReportUnavailable(serviceId, purpose, message);
+
+    /// <summary>
+    /// 调用失败但无法判断服务是否可用（如内部超时）：不计入连续失败，仅请求后续以最小探测确认。
+    /// </summary>
+    void RequestConfirmationIfCurrent(int serviceId, AiServicePurpose purpose, long expectedGeneration)
+    {
+    }
 }
 
 public interface IAiServiceRuntimeAvailability

@@ -1,4 +1,4 @@
-﻿using System.Collections.Concurrent;
+using System.Collections.Concurrent;
 using AcceptanceSpecSystem.Application.Options;
 using AcceptanceSpecSystem.Core.AI.SemanticKernel;
 using Microsoft.Extensions.Options;
@@ -40,7 +40,7 @@ public sealed record AiServiceReadinessSnapshot(
 /// <summary>
 /// 进程内、按服务和用途隔离的运行状态注册表。
 /// <para>
-/// 已确认可用的服务不随时间过期：超过 <see cref="AiServiceReadinessOptions.StatusTtlSeconds"/> 后仅标记为
+/// 已确认可用的服务不随时间过期：超过 <see cref="AiServiceReadinessOptions.AvailableRefreshSeconds"/> 后仅标记为
 /// "到期待复检"，查询方继续得到可用并在后台静默复检，避免界面在可用与检测中之间反复跳动。
 /// 曾可用的服务首次失败只标记待确认并保持可用，连续两次失败才判为不可用；任何一次成功都会清零。
 /// 不可用与检测中状态仍按短期 TTL 过期，以便重新探测。
@@ -59,6 +59,7 @@ public sealed class AiServiceReadinessRegistry : IAiServiceRuntimeStatusReporter
     public const int FailuresBeforeUnavailable = 2;
     private readonly TimeProvider _timeProvider;
     private readonly TimeSpan _statusTtl;
+    private readonly TimeSpan _availableRefreshInterval;
     private readonly TimeSpan _checkingTtl;
     private long _configurationVersion;
 
@@ -68,6 +69,8 @@ public sealed class AiServiceReadinessRegistry : IAiServiceRuntimeStatusReporter
     {
         _timeProvider = timeProvider;
         _statusTtl = TimeSpan.FromSeconds(Math.Clamp(options.Value.StatusTtlSeconds, 1, 3600));
+        _availableRefreshInterval = TimeSpan.FromSeconds(
+            Math.Clamp(options.Value.AvailableRefreshSeconds, 1, 86400));
         _checkingTtl = TimeSpan.FromSeconds(Math.Clamp(options.Value.ProbeTimeoutSeconds * 2, 2, 600));
     }
 
@@ -133,7 +136,7 @@ public sealed class AiServiceReadinessRegistry : IAiServiceRuntimeStatusReporter
         snapshot.State == AiServiceReadinessState.Available &&
         (snapshot.NeedsConfirmation ||
          snapshot.CheckedAt is null ||
-         _timeProvider.GetUtcNow().UtcDateTime >= snapshot.CheckedAt.Value.Add(_statusTtl));
+         _timeProvider.GetUtcNow().UtcDateTime >= snapshot.CheckedAt.Value.Add(_availableRefreshInterval));
 
     /// <summary>
     /// 为到期的可用状态登记一次后台复检；同一服务/用途同时只允许一个复检。
@@ -221,6 +224,28 @@ public sealed class AiServiceReadinessRegistry : IAiServiceRuntimeStatusReporter
         long expectedGeneration,
         string? message = null) =>
         RecordOutcome(serviceId, purpose, succeeded: false, expectedGeneration);
+
+    /// <summary>
+    /// 调用失败但无法判断服务是否可用：可用状态标记待确认（不计入连续失败），由下一次查询触发复检裁决；
+    /// 其他状态不变。
+    /// </summary>
+    public void RequestConfirmationIfCurrent(
+        int serviceId,
+        CoreAiServicePurpose purpose,
+        long expectedGeneration)
+    {
+        lock (_terminalGate)
+        {
+            if (expectedGeneration != CaptureGeneration(serviceId))
+                return;
+
+            var current = GetSnapshot(serviceId, purpose);
+            if (current.State != AiServiceReadinessState.Available || current.NeedsConfirmation)
+                return;
+
+            _entries[new ReadinessKey(serviceId, purpose)] = current with { NeedsConfirmation = true };
+        }
+    }
 
     public bool IsAvailable(int serviceId, CoreAiServicePurpose purpose) =>
         GetSnapshot(serviceId, purpose).State == AiServiceReadinessState.Available;
