@@ -75,7 +75,13 @@ public sealed class AiServiceSelectionAppService : IAiServiceSelectionAppService
         {
             var snapshot = _registry.GetSnapshot(candidate.Id, corePurpose);
             if (snapshot.State == AiServiceReadinessState.Available)
+            {
+                // 可用状态到期（或首次失败待确认）时继续返回可用，并在后台静默复检，
+                // 避免查询方看到"检测中"而反复重连；复检连续失败才会转为不可用。
+                if (_registry.TryBeginRefresh(candidate.Id, corePurpose, out var refreshGeneration))
+                    _probeScheduler.RequestProbe(candidate, corePurpose, refreshGeneration);
                 return Available(candidate, purpose, snapshot);
+            }
 
             if (snapshot.State == AiServiceReadinessState.Unknown &&
                 _registry.TryMarkChecking(candidate.Id, corePurpose, out var generation))

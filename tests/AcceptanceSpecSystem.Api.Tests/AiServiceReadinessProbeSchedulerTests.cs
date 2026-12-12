@@ -1,4 +1,4 @@
-using AcceptanceSpecSystem.Api.Services;
+﻿using AcceptanceSpecSystem.Api.Services;
 using AcceptanceSpecSystem.Application.Contracts;
 using AcceptanceSpecSystem.Application.Options;
 using AcceptanceSpecSystem.Application.Services;
@@ -229,6 +229,84 @@ public sealed class AiServiceReadinessProbeSchedulerTests
         await WaitForStateAsync(registry, 102, AiServiceReadinessState.Unavailable);
     }
 
+    [Fact]
+    public async Task RefreshProbe_WhenPreviouslyAvailableServiceFailsOnce_ShouldConfirmAndStayAvailable()
+    {
+        var (registry, clock, options) = CreateRefreshRegistry();
+        var chat = new ScriptedChatCompletionService(false, true);
+        await using var scheduler = CreateScheduler(registry, chat, options);
+        await scheduler.StartAsync(CancellationToken.None);
+
+        registry.ReportAvailable(301, CoreAiServicePurpose.Llm);
+        clock.Advance(TimeSpan.FromSeconds(61));
+        registry.TryBeginRefresh(301, CoreAiServicePurpose.Llm, out var generation).Should().BeTrue();
+        scheduler.RequestProbe(CreateConfig(301), CoreAiServicePurpose.Llm, generation);
+
+        await chat.WaitForCallsAsync(2);
+        await WaitForAsync(() => !registry.IsRefreshDue(registry.GetSnapshot(301, CoreAiServicePurpose.Llm)));
+
+        var snapshot = registry.GetSnapshot(301, CoreAiServicePurpose.Llm);
+        snapshot.State.Should().Be(AiServiceReadinessState.Available, "单次复检失败只触发确认，确认成功后保持可用");
+        snapshot.ConsecutiveFailures.Should().Be(0);
+        snapshot.NeedsConfirmation.Should().BeFalse();
+        chat.CallCount.Should().Be(2);
+        await scheduler.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task RefreshProbe_WhenPreviouslyAvailableServiceFailsTwice_ShouldBecomeUnavailableWithoutRetryLoop()
+    {
+        var (registry, clock, options) = CreateRefreshRegistry();
+        var chat = new ScriptedChatCompletionService(false, false, false);
+        await using var scheduler = CreateScheduler(registry, chat, options);
+        await scheduler.StartAsync(CancellationToken.None);
+
+        registry.ReportAvailable(302, CoreAiServicePurpose.Llm);
+        clock.Advance(TimeSpan.FromSeconds(61));
+        registry.TryBeginRefresh(302, CoreAiServicePurpose.Llm, out var generation).Should().BeTrue();
+        scheduler.RequestProbe(CreateConfig(302), CoreAiServicePurpose.Llm, generation);
+
+        await WaitForStateAsync(registry, 302, AiServiceReadinessState.Unavailable);
+        await Task.Delay(200);
+
+        chat.CallCount.Should().Be(2, "确认探测失败后不再继续排队重试");
+        registry.CanAttempt(302, CoreAiServicePurpose.Llm).Should().BeFalse();
+        await scheduler.StopAsync(CancellationToken.None);
+    }
+
+    private static (AiServiceReadinessRegistry Registry, MutableClock Clock, IOptions<AiServiceReadinessOptions> Options)
+        CreateRefreshRegistry()
+    {
+        var options = Microsoft.Extensions.Options.Options.Create(new AiServiceReadinessOptions
+        {
+            MaxConcurrentProbes = 1,
+            ProbeTimeoutSeconds = 5,
+            StatusTtlSeconds = 60
+        });
+        var clock = new MutableClock(DateTimeOffset.Parse("2026-12-12T00:00:00Z"));
+        return (new AiServiceReadinessRegistry(clock, options), clock, options);
+    }
+
+    private static AiServiceReadinessProbeScheduler CreateScheduler(
+        AiServiceReadinessRegistry registry,
+        IChatCompletionService chat,
+        IOptions<AiServiceReadinessOptions> options) =>
+        new(
+            registry,
+            new BlockingSemanticKernelServiceFactory(chat),
+            new StubSafeAiHttpClientFactory(),
+            new TestHostApplicationLifetime(),
+            options,
+            NullLogger<AiServiceReadinessProbeScheduler>.Instance);
+
+    private static async Task WaitForAsync(Func<bool> condition)
+    {
+        var timeoutAt = DateTime.UtcNow.AddSeconds(5);
+        while (DateTime.UtcNow < timeoutAt && !condition())
+            await Task.Delay(20);
+        condition().Should().BeTrue();
+    }
+
     private static AiServiceProbeConfig CreateConfig(int serviceId) => new(
         serviceId,
         $"probe-{serviceId}",
@@ -437,6 +515,59 @@ public sealed class AiServiceReadinessProbeSchedulerTests
                     return;
                 observed = previous;
             }
+        }
+    }
+
+    private sealed class MutableClock(DateTimeOffset now) : TimeProvider
+    {
+        private DateTimeOffset _now = now;
+
+        public override DateTimeOffset GetUtcNow() => _now;
+
+        public void Advance(TimeSpan duration) => _now = _now.Add(duration);
+    }
+
+    /// <summary>按脚本依次成功或失败的聊天服务，用于复检/确认探测测试。</summary>
+    private sealed class ScriptedChatCompletionService(params bool[] succeed) : IChatCompletionService
+    {
+        private int _calls;
+
+        public int CallCount => Volatile.Read(ref _calls);
+        public IReadOnlyDictionary<string, object?> Attributes { get; } =
+            new Dictionary<string, object?>();
+
+        public Task<IReadOnlyList<ChatMessageContent>> GetChatMessageContentsAsync(
+            ChatHistory chatHistory,
+            PromptExecutionSettings? executionSettings = null,
+            Kernel? kernel = null,
+            CancellationToken cancellationToken = default)
+        {
+            var index = Interlocked.Increment(ref _calls) - 1;
+            if (index >= succeed.Length || !succeed[index])
+                throw new HttpRequestException("scripted probe failure");
+
+            IReadOnlyList<ChatMessageContent> result =
+                [new ChatMessageContent(AuthorRole.Assistant, "pong")];
+            return Task.FromResult(result);
+        }
+
+        public async IAsyncEnumerable<StreamingChatMessageContent> GetStreamingChatMessageContentsAsync(
+            ChatHistory chatHistory,
+            PromptExecutionSettings? executionSettings = null,
+            Kernel? kernel = null,
+            [System.Runtime.CompilerServices.EnumeratorCancellation]
+            CancellationToken cancellationToken = default)
+        {
+            yield return new StreamingChatMessageContent(AuthorRole.Assistant, "pong");
+            await Task.CompletedTask;
+        }
+
+        public async Task WaitForCallsAsync(int expected)
+        {
+            var timeoutAt = DateTime.UtcNow.AddSeconds(5);
+            while (DateTime.UtcNow < timeoutAt && CallCount < expected)
+                await Task.Delay(20);
+            CallCount.Should().BeGreaterThanOrEqualTo(expected);
         }
     }
 

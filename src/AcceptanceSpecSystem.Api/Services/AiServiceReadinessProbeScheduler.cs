@@ -1,4 +1,4 @@
-using System.Collections.Concurrent;
+﻿using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text.Json;
 using System.Threading.Channels;
@@ -161,6 +161,7 @@ public sealed class AiServiceReadinessProbeScheduler :
     private async Task ProbeAndRecordAsync(
         ProbeRequest request)
     {
+        var requestConfirmation = false;
         try
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(
@@ -221,15 +222,28 @@ public sealed class AiServiceReadinessProbeScheduler :
                 request.Config.Id,
                 request.Purpose,
                 request.Generation);
+            // 曾可用的服务首次失败仍保持可用并待确认：立即排一次确认探测，再次失败才判为不可用。
+            var snapshot = _registry.GetSnapshot(request.Config.Id, request.Purpose);
+            requestConfirmation =
+                snapshot.State == AiServiceReadinessState.Available && snapshot.NeedsConfirmation;
             _logger.LogWarning(
-                "AI readiness 探测失败: serviceId={ServiceId}, purpose={Purpose}, exceptionType={ExceptionType}",
+                "AI readiness 探测失败: serviceId={ServiceId}, purpose={Purpose}, exceptionType={ExceptionType}, consecutiveFailures={ConsecutiveFailures}",
                 request.Config.Id,
                 request.Purpose,
-                ex.GetType().Name);
+                ex.GetType().Name,
+                snapshot.ConsecutiveFailures);
         }
         finally
         {
             _running.TryRemove(request.Key, out _);
+        }
+
+        if (requestConfirmation &&
+            !_stopped &&
+            !_applicationLifetime.ApplicationStopping.IsCancellationRequested &&
+            _registry.TryBeginRefresh(request.Config.Id, request.Purpose, out var confirmationGeneration))
+        {
+            RequestProbe(request.Config, request.Purpose, confirmationGeneration);
         }
     }
 
