@@ -410,6 +410,59 @@ public class SystemUsersTests : IClassFixture<ApiWebApplicationFactory>
     }
 
     [Fact]
+    public async Task ResetPassword_WhenCommonActorTargetsUserWithHigherCustomRole_ShouldBeRejected()
+    {
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var common = await dbContext.SystemUsers
+            .Include(user => user.UserOrgUnits)
+            .SingleAsync(user => user.Username == "common");
+        var role = new AuthRole
+        {
+            CompanyId = common.CompanyId,
+            Code = $"sup{Guid.NewGuid():N}"[..10],
+            Name = "部门主管",
+            Description = "高权限自定义角色",
+            IsBuiltIn = false,
+            IsActive = true
+        };
+        dbContext.AuthRoles.Add(role);
+        var target = new SystemUser
+        {
+            CompanyId = common.CompanyId,
+            Username = $"sv{Guid.NewGuid():N}"[..8],
+            PasswordHash = "unused-in-test",
+            Nickname = "主管",
+            IsActive = true,
+            PermissionVersion = 1,
+            CreatedAt = DateTime.UtcNow
+        };
+        dbContext.SystemUsers.Add(target);
+        await dbContext.SaveChangesAsync();
+        dbContext.AuthUserRoles.Add(new AuthUserRole { UserId = target.Id, RoleId = role.Id, CreatedAt = DateTime.UtcNow });
+        dbContext.AuthUserOrgUnits.Add(new AuthUserOrgUnit
+        {
+            UserId = target.Id,
+            OrgUnitId = common.UserOrgUnits.First().OrgUnitId,
+            IsPrimary = true,
+            CreatedAt = DateTime.UtcNow
+        });
+        await dbContext.SaveChangesAsync();
+
+        var service = scope.ServiceProvider.GetRequiredService<AcceptanceSpecSystem.Application.Services.ISystemUserAppService>();
+        var actor = new AcceptanceSpecSystem.Application.Services.SystemUserActorContext(
+            common.Id, common.CompanyId, common.Username, "common");
+
+        var act = () => service.ResetPasswordAsync(
+            actor,
+            target.Id,
+            new AcceptanceSpecSystem.Application.Contracts.ResetSystemUserPasswordRequest { NewPassword = "hijack-1234" });
+
+        await act.Should().ThrowAsync<AcceptanceSpecSystem.Application.ApplicationServiceException>()
+            .Where(ex => ex.Code == 403);
+    }
+
+    [Fact]
     public async Task GetList_WhenRoleCommon_ShouldReturnForbidden()
     {
         using var req = new HttpRequestMessage(HttpMethod.Get, "/api/system-users?page=1&pageSize=20");

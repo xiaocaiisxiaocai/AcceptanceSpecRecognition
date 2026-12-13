@@ -530,6 +530,20 @@ public sealed class SystemUserAppService : ISystemUserAppService
         if (HasAdminRole(GetEffectiveRoleCode(target)))
             return false;
 
+        // 当前不是 admin，但存在尚未结束的 admin 角色区间（例如未来生效）的目标同样不可管理。
+        var nowForAdminCheck = DateTime.UtcNow;
+        if (target.UserRoles.Any(link =>
+                HasAdminRole(link.Role.Code) &&
+                (!link.EndAt.HasValue || link.EndAt >= nowForAdminCheck)))
+            return false;
+
+        // 普通账号只能管理与自己角色相同（或尚未分配角色）的用户：
+        // 否则可重置自定义高权限角色（如部门主管）的密码并以其身份登录，造成越权提升。
+        var targetRoleCode = GetEffectiveRoleCode(target);
+        if (targetRoleCode != null &&
+            !string.Equals(targetRoleCode, actor.RoleCode, StringComparison.OrdinalIgnoreCase))
+            return false;
+
         var manageable = await GetManageableOrgUnitIdsAsync(actor, cancellationToken);
         var now = DateTime.UtcNow;
         return target.UserOrgUnits.Any(link =>
@@ -545,7 +559,7 @@ public sealed class SystemUserAppService : ISystemUserAppService
         CancellationToken cancellationToken)
     {
         if (!await CanManageTargetAsync(actor, target, cancellationToken))
-            throw new ApplicationServiceException(403, "普通用户不能管理管理员或其他部门的用户");
+            throw new ApplicationServiceException(403, "普通用户不能管理管理员、其他角色或其他部门的用户");
     }
 
     private async Task<bool> ValidateAdminBoundaryAsync(
