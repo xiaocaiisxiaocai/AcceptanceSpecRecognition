@@ -98,9 +98,22 @@ public sealed class MatchingFileMutationRecoveryTests : IClassFixture<ApiWebAppl
         File.Exists(verifyStorage.GetAbsolutePath(rollbackPath)).Should().BeFalse();
     }
 
+    private async Task<int> UploadPlaceholderWorkbookAsync()
+    {
+        using var content = new MultipartFormDataContent();
+        var bytes = new ByteArrayContent(ExcelFillFlowTests.CreateExcelBytes([["项目", "规格", "验收"], ["P1", "S1", ""]]));
+        bytes.Headers.ContentType = new MediaTypeHeaderValue(
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        content.Add(bytes, "file", $"placeholder-{Guid.NewGuid():N}.xlsx");
+        await content.AddDefaultBusinessOrgUnitIdAsync(_client);
+        var upload = await _client.PostAsync("/api/documents/upload", content);
+        return (await upload.ReadAsAsync<ApiResponse<JsonElement>>()).Data.GetProperty("fileId").GetInt32();
+    }
+
     [Fact]
     public async Task ExpiredCleanup_ShouldKeepPendingRecoveryJournalAndRollbackArtifact()
     {
+        var fileId = await UploadPlaceholderWorkbookAsync();
         var oldPendingTaskId = Guid.NewGuid().ToString("N");
         await using var scope = _factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -109,7 +122,7 @@ public sealed class MatchingFileMutationRecoveryTests : IClassFixture<ApiWebAppl
         var oldResult = new FillTaskResult
         {
             TaskId = oldPendingTaskId,
-            SourceFileId = 1,
+            SourceFileId = fileId,
             CreatedAt = DateTime.UtcNow.AddDays(-3),
             FileMutationPending = true,
             SourceRollbackArtifactRelativePath = rollbackPath
@@ -117,7 +130,7 @@ public sealed class MatchingFileMutationRecoveryTests : IClassFixture<ApiWebAppl
         db.MatchingFillTasks.Add(new MatchingFillTask
         {
             TaskId = oldPendingTaskId,
-            SourceFileId = 1,
+            SourceFileId = fileId,
             CreatedByUserId = 1,
             CompanyId = 1,
             PayloadJson = JsonSerializer.Serialize(oldResult, new JsonSerializerOptions(JsonSerializerDefaults.Web)),
@@ -128,7 +141,7 @@ public sealed class MatchingFileMutationRecoveryTests : IClassFixture<ApiWebAppl
         var snapshotService = scope.ServiceProvider.GetRequiredService<MatchingTaskSnapshotService>();
         await snapshotService.SaveAsync(
             new MatchingUserContext(1, 1),
-            new FillTaskResult { TaskId = Guid.NewGuid().ToString("N"), SourceFileId = 1, CreatedAt = DateTime.UtcNow });
+            new FillTaskResult { TaskId = Guid.NewGuid().ToString("N"), SourceFileId = fileId, CreatedAt = DateTime.UtcNow });
         await snapshotService.CompleteDeferredExpiredArtifactCleanupAsync();
 
         await using var verifyScope = _factory.Services.CreateAsyncScope();
@@ -141,6 +154,7 @@ public sealed class MatchingFileMutationRecoveryTests : IClassFixture<ApiWebAppl
     [Fact]
     public async Task Download_WhenFileMutationIsPending_ShouldReturnConflictInsteadOfRenderingHalfWrittenFile()
     {
+        var fileId = await UploadPlaceholderWorkbookAsync();
         var taskId = Guid.NewGuid().ToString("N");
         await using (var scope = _factory.Services.CreateAsyncScope())
         {
@@ -148,14 +162,14 @@ public sealed class MatchingFileMutationRecoveryTests : IClassFixture<ApiWebAppl
             var result = new FillTaskResult
             {
                 TaskId = taskId,
-                SourceFileId = 1,
+                SourceFileId = fileId,
                 CreatedAt = DateTime.UtcNow,
                 FileMutationPending = true
             };
             db.MatchingFillTasks.Add(new MatchingFillTask
             {
                 TaskId = taskId,
-                SourceFileId = 1,
+                SourceFileId = fileId,
                 CreatedByUserId = 1,
                 CompanyId = 1,
                 PayloadJson = JsonSerializer.Serialize(result, new JsonSerializerOptions(JsonSerializerDefaults.Web)),

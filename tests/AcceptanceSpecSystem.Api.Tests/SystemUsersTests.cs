@@ -47,7 +47,7 @@ public class SystemUsersTests : IClassFixture<ApiWebApplicationFactory>
             ApiClientJson.ToJsonContent(new
             {
                 username = "test_u01",
-                password = "1234",
+                password = "Pass1234",
                 nickname = "测试用户",
                 avatar = "",
                 roleCode = "common",
@@ -62,13 +62,13 @@ public class SystemUsersTests : IClassFixture<ApiWebApplicationFactory>
         var userId = created.Data!.GetProperty("id").GetInt32();
 
         using var initialLoginRequest = AuthCookieTestHelper.CreateLoginRequest(
-            "test_u01", "1234");
+            "test_u01", "Pass1234");
         using var initialLoginResp = await _client.SendAsync(initialLoginRequest);
         initialLoginResp.StatusCode.Should().Be(HttpStatusCode.OK);
 
         var resetResp = await _client.PutAsync(
             $"/api/system-users/{userId}/password",
-            ApiClientJson.ToJsonContent(new { newPassword = "5678" }));
+            ApiClientJson.ToJsonContent(new { newPassword = "Pass5678" }));
         resetResp.StatusCode.Should().Be(HttpStatusCode.OK);
 
         using (var scope = _factory.Services.CreateScope())
@@ -82,12 +82,12 @@ public class SystemUsersTests : IClassFixture<ApiWebApplicationFactory>
         }
 
         using var oldLoginRequest = AuthCookieTestHelper.CreateLoginRequest(
-            "test_u01", "1234");
+            "test_u01", "Pass1234");
         var oldLoginResp = await _client.SendAsync(oldLoginRequest);
         oldLoginResp.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
 
         using var newLoginRequest = AuthCookieTestHelper.CreateLoginRequest(
-            "test_u01", "5678");
+            "test_u01", "Pass5678");
         var newLoginResp = await _client.SendAsync(newLoginRequest);
         newLoginResp.StatusCode.Should().Be(HttpStatusCode.OK);
     }
@@ -407,6 +407,59 @@ public class SystemUsersTests : IClassFixture<ApiWebApplicationFactory>
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await response.ReadAsAsync<ApiResponse<object>>()).Message
             .Should().Contain("覆盖区间必须连续");
+    }
+
+    [Fact]
+    public async Task ResetPassword_WhenCommonActorTargetsUserWithHigherCustomRole_ShouldBeRejected()
+    {
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var common = await dbContext.SystemUsers
+            .Include(user => user.UserOrgUnits)
+            .SingleAsync(user => user.Username == "common");
+        var role = new AuthRole
+        {
+            CompanyId = common.CompanyId,
+            Code = $"sup{Guid.NewGuid():N}"[..10],
+            Name = "部门主管",
+            Description = "高权限自定义角色",
+            IsBuiltIn = false,
+            IsActive = true
+        };
+        dbContext.AuthRoles.Add(role);
+        var target = new SystemUser
+        {
+            CompanyId = common.CompanyId,
+            Username = $"sv{Guid.NewGuid():N}"[..8],
+            PasswordHash = "unused-in-test",
+            Nickname = "主管",
+            IsActive = true,
+            PermissionVersion = 1,
+            CreatedAt = DateTime.UtcNow
+        };
+        dbContext.SystemUsers.Add(target);
+        await dbContext.SaveChangesAsync();
+        dbContext.AuthUserRoles.Add(new AuthUserRole { UserId = target.Id, RoleId = role.Id, CreatedAt = DateTime.UtcNow });
+        dbContext.AuthUserOrgUnits.Add(new AuthUserOrgUnit
+        {
+            UserId = target.Id,
+            OrgUnitId = common.UserOrgUnits.First().OrgUnitId,
+            IsPrimary = true,
+            CreatedAt = DateTime.UtcNow
+        });
+        await dbContext.SaveChangesAsync();
+
+        var service = scope.ServiceProvider.GetRequiredService<AcceptanceSpecSystem.Application.Services.ISystemUserAppService>();
+        var actor = new AcceptanceSpecSystem.Application.Services.SystemUserActorContext(
+            common.Id, common.CompanyId, common.Username, "common");
+
+        var act = () => service.ResetPasswordAsync(
+            actor,
+            target.Id,
+            new AcceptanceSpecSystem.Application.Contracts.ResetSystemUserPasswordRequest { NewPassword = "hijack-1234" });
+
+        await act.Should().ThrowAsync<AcceptanceSpecSystem.Application.ApplicationServiceException>()
+            .Where(ex => ex.Code == 403);
     }
 
     [Fact]

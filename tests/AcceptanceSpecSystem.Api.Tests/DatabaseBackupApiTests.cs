@@ -73,6 +73,25 @@ public class DatabaseBackupApiTests : IClassFixture<DatabaseBackupApiTests.Datab
         _executor.Options.BackupDirectory.Should().Be("/backup/mysql");
     }
 
+    [Theory]
+    [InlineData("relative/backups")]
+    [InlineData("/backup/../etc")]
+    [InlineData("/")]
+    public async Task UpdateOptions_WhenBackupDirectoryIsUnsafe_ShouldReturnBadRequest(string directory)
+    {
+        var response = await _client.PutAsync(
+            "/api/database-backup/options",
+            ApiClientJson.ToJsonContent(new
+            {
+                enabled = false,
+                runAtLocalTime = "03:15",
+                backupDirectory = directory,
+                retentionCount = 5
+            }));
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
     public sealed class DatabaseBackupApiFactory : ApiWebApplicationFactory
     {
         public RecordingDatabaseBackupExecutor Executor { get; } = new();

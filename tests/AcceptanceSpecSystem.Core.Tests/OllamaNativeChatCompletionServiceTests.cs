@@ -588,16 +588,45 @@ public class OllamaNativeChatCompletionServiceTests
         Unknown
     }
 
+    [Theory]
+    [InlineData("{\"message\":{\"content\":\"半\"},\"done\":false}\n{\"error\":\"model unloaded\"}\n", "model unloaded")]
+    [InlineData("{\"message\":{\"content\":\"半\"},\"done\":false}\n", "完成前中断")]
+    public async Task OllamaNativeChatCompletionService_Stream_ShouldFailOnMidStreamErrorOrTruncation(
+        string ndjson,
+        string expectedMessagePart)
+    {
+        var client = new HttpClient(new FixedResponseHandler(ndjson)) { BaseAddress = new Uri("http://127.0.0.1:11434/") };
+        var service = CreateOllamaNativeService(
+            new AiServiceConfigModel
+            {
+                Id = 21,
+                ServiceType = AiServiceType.Ollama,
+                Endpoint = "http://127.0.0.1:11434/api",
+                LlmModel = "qwen3.5:35b"
+            },
+            httpClient: client);
+
+        var act = async () =>
+        {
+            await foreach (var _ in service.GetStreamingChatMessageContentsAsync(new ChatHistory("hi")))
+            {
+            }
+        };
+
+        (await act.Should().ThrowAsync<InvalidOperationException>()).WithMessage($"*{expectedMessagePart}*");
+    }
+
     private static IChatCompletionService CreateOllamaNativeService(
         AiServiceConfigModel config,
-        string keepAlive = "2h")
+        string keepAlive = "2h",
+        HttpClient? httpClient = null)
     {
         var assembly = typeof(SemanticKernelServiceFactory).Assembly;
         var serviceType = assembly.GetType("AcceptanceSpecSystem.Core.AI.SemanticKernel.OllamaNativeChatCompletionService", throwOnError: true)!;
         var loggerType = typeof(NullLogger<>).MakeGenericType(serviceType);
         var logger = loggerType.GetProperty("Instance", BindingFlags.Public | BindingFlags.Static)?.GetValue(null)
             ?? Activator.CreateInstance(loggerType, nonPublic: true);
-        var instance = Activator.CreateInstance(serviceType, config, new HttpClient(), keepAlive, logger);
+        var instance = Activator.CreateInstance(serviceType, config, httpClient ?? new HttpClient(), keepAlive, logger);
         return (IChatCompletionService)instance!;
     }
 

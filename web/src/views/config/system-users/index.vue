@@ -97,9 +97,9 @@ const createFormRules: FormRules<typeof createForm> = {
   password: [
     { required: true, message: "请输入密码", trigger: ["blur", "change"] },
     {
-      min: 4,
+      min: 8,
       max: 200,
-      message: "密码长度必须在4到200位之间",
+      message: "密码长度必须在8到200位之间",
       trigger: ["blur", "change"]
     }
   ],
@@ -116,9 +116,9 @@ const resetPasswordFormRules: FormRules<typeof resetPasswordForm> = {
   newPassword: [
     { required: true, message: "请输入新密码", trigger: ["blur", "change"] },
     {
-      min: 4,
+      min: 8,
       max: 200,
-      message: "新密码长度必须在4到200位之间",
+      message: "新密码长度必须在8到200位之间",
       trigger: ["blur", "change"]
     }
   ],
@@ -615,7 +615,7 @@ onMounted(initPage);
             v-model="createForm.password"
             type="password"
             show-password
-            placeholder="4到200位"
+            placeholder="8到200位"
           />
         </el-form-item>
         <el-form-item label="角色" prop="roleCode">
@@ -743,7 +743,7 @@ onMounted(initPage);
             v-model="resetPasswordForm.newPassword"
             type="password"
             show-password
-            placeholder="4到200位"
+            placeholder="8到200位"
           />
         </el-form-item>
         <el-form-item label="确认密码" prop="confirmPassword">

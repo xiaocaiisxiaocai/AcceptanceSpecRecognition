@@ -213,7 +213,10 @@ public sealed class AuthRefreshSessionService : IAuthRefreshSessionService
         if (total <= maxRecordCount)
             return 0;
 
+        // 只清理已轮换/已吊销的历史记录，绝不删除仍有效的会话，
+        // 否则堆积的历史记录会把在线用户的 Active 会话挤掉而被迫重新登录。
         var overflow = await _db.AuthRefreshSessions
+            .Where(item => item.Status != AuthRefreshSessionStatus.Active)
             .OrderBy(item => item.CreatedAt)
             .ThenBy(item => item.Id)
             .Take(Math.Min(batchSize, total - maxRecordCount))

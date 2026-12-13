@@ -622,7 +622,14 @@ public static class AuthUserSeedAppService
         var common = await dbContext.SystemUsers.FirstOrDefaultAsync(u => u.Username == DefaultCommonUsername);
         SeedPasswords? seedPasswords = null;
 
-        if (admin == null)
+        // 仅在全新公司（尚无任何用户）时补建默认账号；
+        // 管理员删除默认账号后，重启不得以配置口令“复活”（口令常为公开的部署默认值）。
+        // admin 例外：若公司已无任何管理员角色账号，为避免系统失去管理入口仍补建。
+        var isFreshCompany = !await dbContext.SystemUsers.AnyAsync(u => u.CompanyId == companyId);
+        var adminRoleId = roleMap["admin"].Id;
+        var hasAnyAdmin = await dbContext.AuthUserRoles.AnyAsync(link => link.RoleId == adminRoleId);
+
+        if (admin == null && (isFreshCompany || !hasAnyAdmin))
         {
             seedPasswords ??= ResolveSeedPasswords(seedOptions, hostEnvironment, logger);
             admin = new SystemUser
@@ -640,7 +647,7 @@ public static class AuthUserSeedAppService
             await dbContext.SaveChangesAsync();
         }
 
-        if (common == null)
+        if (common == null && isFreshCompany)
         {
             seedPasswords ??= ResolveSeedPasswords(seedOptions, hostEnvironment, logger);
             common = new SystemUser
@@ -658,11 +665,17 @@ public static class AuthUserSeedAppService
             await dbContext.SaveChangesAsync();
         }
 
-        await EnsureUserRoleAsync(dbContext, admin.Id, roleMap["admin"].Id, now);
-        await EnsureUserOrgAsync(dbContext, admin.Id, rootOrgUnitId, true, now);
+        if (admin != null)
+        {
+            await EnsureUserRoleAsync(dbContext, admin.Id, roleMap["admin"].Id, now);
+            await EnsureUserOrgAsync(dbContext, admin.Id, rootOrgUnitId, true, now);
+        }
 
-        await EnsureUserRoleAsync(dbContext, common.Id, roleMap["common"].Id, now);
-        await EnsureUserOrgAsync(dbContext, common.Id, operationalDepartmentId, true, now);
+        if (common != null)
+        {
+            await EnsureUserRoleAsync(dbContext, common.Id, roleMap["common"].Id, now);
+            await EnsureUserOrgAsync(dbContext, common.Id, operationalDepartmentId, true, now);
+        }
     }
 
     private static SeedPasswords ResolveSeedPasswords(

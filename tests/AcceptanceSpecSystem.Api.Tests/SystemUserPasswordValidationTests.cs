@@ -53,8 +53,8 @@ public class SystemUserPasswordValidationTests
     }
 
     [Theory]
-    [InlineData(3, true)]
-    [InlineData(4, false)]
+    [InlineData(7, true)]
+    [InlineData(8, false)]
     [InlineData(200, false)]
     [InlineData(201, true)]
     public void CreateSystemUserRequest_ShouldEnforcePasswordLengthBoundary(
@@ -77,8 +77,8 @@ public class SystemUserPasswordValidationTests
     }
 
     [Theory]
-    [InlineData(3, true)]
-    [InlineData(4, false)]
+    [InlineData(7, true)]
+    [InlineData(8, false)]
     [InlineData(200, false)]
     [InlineData(201, true)]
     public void ResetSystemUserPasswordRequest_ShouldEnforcePasswordLengthBoundary(
