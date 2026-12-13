@@ -64,7 +64,7 @@ public interface ISystemUserAppService
 /// </summary>
 public sealed class SystemUserAppService : ISystemUserAppService
 {
-    private const int MinimumNewPasswordLength = 4;
+    private const int MinimumNewPasswordLength = 8;
 
     private readonly IUnitOfWork _unitOfWork;
     private readonly IAuthPasswordService _authPasswordService;
@@ -655,7 +655,7 @@ public sealed class SystemUserAppService : ISystemUserAppService
         if (string.IsNullOrWhiteSpace(password))
             throw new ApplicationServiceException(400, $"{fieldName}不能为空");
         if (password.Length < MinimumNewPasswordLength || password.Length > 200)
-            throw new ApplicationServiceException(400, $"{fieldName}长度必须在4到200个字符之间");
+            throw new ApplicationServiceException(400, $"{fieldName}长度必须在8到200个字符之间");
     }
 
     private static void ValidateRoleInterval(DateTime? startAt, DateTime? endAt)

@@ -97,9 +97,9 @@ const createFormRules: FormRules<typeof createForm> = {
   password: [
     { required: true, message: "请输入密码", trigger: ["blur", "change"] },
     {
-      min: 4,
+      min: 8,
       max: 200,
-      message: "密码长度必须在4到200位之间",
+      message: "密码长度必须在8到200位之间",
       trigger: ["blur", "change"]
     }
   ],
@@ -116,9 +116,9 @@ const resetPasswordFormRules: FormRules<typeof resetPasswordForm> = {
   newPassword: [
     { required: true, message: "请输入新密码", trigger: ["blur", "change"] },
     {
-      min: 4,
+      min: 8,
       max: 200,
-      message: "新密码长度必须在4到200位之间",
+      message: "新密码长度必须在8到200位之间",
       trigger: ["blur", "change"]
     }
   ],

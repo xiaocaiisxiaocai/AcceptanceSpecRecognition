@@ -47,7 +47,7 @@ public class SystemUsersTests : IClassFixture<ApiWebApplicationFactory>
             ApiClientJson.ToJsonContent(new
             {
                 username = "test_u01",
-                password = "1234",
+                password = "Pass1234",
                 nickname = "测试用户",
                 avatar = "",
                 roleCode = "common",
@@ -62,13 +62,13 @@ public class SystemUsersTests : IClassFixture<ApiWebApplicationFactory>
         var userId = created.Data!.GetProperty("id").GetInt32();
 
         using var initialLoginRequest = AuthCookieTestHelper.CreateLoginRequest(
-            "test_u01", "1234");
+            "test_u01", "Pass1234");
         using var initialLoginResp = await _client.SendAsync(initialLoginRequest);
         initialLoginResp.StatusCode.Should().Be(HttpStatusCode.OK);
 
         var resetResp = await _client.PutAsync(
             $"/api/system-users/{userId}/password",
-            ApiClientJson.ToJsonContent(new { newPassword = "5678" }));
+            ApiClientJson.ToJsonContent(new { newPassword = "Pass5678" }));
         resetResp.StatusCode.Should().Be(HttpStatusCode.OK);
 
         using (var scope = _factory.Services.CreateScope())
@@ -82,12 +82,12 @@ public class SystemUsersTests : IClassFixture<ApiWebApplicationFactory>
         }
 
         using var oldLoginRequest = AuthCookieTestHelper.CreateLoginRequest(
-            "test_u01", "1234");
+            "test_u01", "Pass1234");
         var oldLoginResp = await _client.SendAsync(oldLoginRequest);
         oldLoginResp.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
 
         using var newLoginRequest = AuthCookieTestHelper.CreateLoginRequest(
-            "test_u01", "5678");
+            "test_u01", "Pass5678");
         var newLoginResp = await _client.SendAsync(newLoginRequest);
         newLoginResp.StatusCode.Should().Be(HttpStatusCode.OK);
     }
