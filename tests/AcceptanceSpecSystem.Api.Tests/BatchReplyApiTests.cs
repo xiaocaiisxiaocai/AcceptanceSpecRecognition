@@ -813,6 +813,56 @@ public class BatchReplyApiTests : IClassFixture<ApiWebApplicationFactory>
     }
 
     [Fact]
+    public async Task Execute_WhenSameTargetIdIsRepeated_ShouldRejectWithBadRequest()
+    {
+        var sourceSessionId = await UploadSourceAsync(
+            CreateDocxBytes(new[]
+            {
+                new[] { "项目", "规格", "验收", "备注" },
+                new[] { "P1", "S1", "AC-1", "RM-1" }
+            }),
+            "batch-reply-repeated-target-source.docx");
+        var targetId = await UploadSingleTargetAsync(
+            sourceSessionId,
+            CreateDocxBytes(new[]
+            {
+                new[] { "项目", "规格", "验收", "备注" },
+                new[] { "P1", "S1", "", "" }
+            }),
+            "batch-reply-repeated-target.docx");
+        object TargetRequest() => new
+        {
+            targetId,
+            tables = new object[]
+            {
+                new
+                {
+                    tableIndex = 0, sourceTableIndex = 0, projectColumnIndex = 0, specificationColumnIndex = 1,
+                    acceptanceColumnIndex = 2, remarkColumnIndex = 3, filterEmptySourceRows = true
+                }
+            }
+        };
+
+        var executeResp = await _client.PostAsync(
+            "/api/batch-reply/execute",
+            ApiClientJson.ToJsonContent(new
+            {
+                sessionId = sourceSessionId,
+                sourceTables = new object[]
+                {
+                    new
+                    {
+                        tableIndex = 0, projectColumnIndex = 0, specificationColumnIndex = 1,
+                        acceptanceColumnIndex = 2, remarkColumnIndex = 3, filterEmptySourceRows = true
+                    }
+                },
+                targets = new[] { TargetRequest(), TargetRequest() }
+            }));
+
+        executeResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
     public async Task Execute_WhenSourceDuplicateResolutionIsKeepLast_ShouldWriteResolvedAcceptance()
     {
         var sourceSessionId = await UploadSourceAsync(
