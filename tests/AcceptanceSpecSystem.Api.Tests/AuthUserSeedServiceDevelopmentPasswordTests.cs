@@ -146,6 +146,50 @@ public class AuthUserSeedServiceDevelopmentPasswordTests
             .Should().Equal(customRoleId);
     }
 
+    [Fact]
+    public async Task EnsureSeedUsersAsync_WhenSeedCommonWasDeleted_ShouldNotRecreateIt()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+
+        var services = new ServiceCollection();
+        services.AddDbContext<AppDbContext>(options => options.UseSqlite(connection));
+        services.AddSingleton<IAuthPasswordService, AuthPasswordService>();
+        services.AddSingleton<IAuthPermissionSeedCatalog, DeterministicPermissionSeedCatalog>();
+        services.AddSingleton<IHostEnvironment>(new FakeHostEnvironment
+        {
+            EnvironmentName = Environments.Development
+        });
+        services.AddSingleton<IOptions<AuthSeedOptions>>(Microsoft.Extensions.Options.Options.Create(new AuthSeedOptions()));
+
+        await using var serviceProvider = services.BuildServiceProvider();
+
+        await using (var scope = serviceProvider.CreateAsyncScope())
+        {
+            var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            await dbContext.Database.EnsureCreatedAsync();
+        }
+
+        await AuthUserSeedService.EnsureSeedUsersAsync(serviceProvider, NullLogger.Instance);
+
+        await using (var scope = serviceProvider.CreateAsyncScope())
+        {
+            var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var common = await dbContext.SystemUsers.SingleAsync(user => user.Username == AuthUserSeedService.DefaultCommonUsername);
+            dbContext.AuthUserRoles.RemoveRange(dbContext.AuthUserRoles.Where(link => link.UserId == common.Id));
+            dbContext.AuthUserOrgUnits.RemoveRange(dbContext.AuthUserOrgUnits.Where(link => link.UserId == common.Id));
+            dbContext.SystemUsers.Remove(common);
+            await dbContext.SaveChangesAsync();
+        }
+
+        await AuthUserSeedService.EnsureSeedUsersAsync(serviceProvider, NullLogger.Instance);
+
+        await using var verificationScope = serviceProvider.CreateAsyncScope();
+        var verificationDbContext = verificationScope.ServiceProvider.GetRequiredService<AppDbContext>();
+        (await verificationDbContext.SystemUsers.AnyAsync(user => user.Username == AuthUserSeedService.DefaultCommonUsername))
+            .Should().BeFalse("管理员删除默认账号后，重启不应以配置口令重建");
+    }
+
     private sealed class FakeHostEnvironment : IHostEnvironment
     {
         public string EnvironmentName { get; set; } = Environments.Production;

@@ -29,6 +29,7 @@ public sealed class AuthLoginAppService : IAuthLoginAppService
     private readonly ISystemUserRepository _users;
     private readonly IAuthPasswordService _passwords;
     private readonly IAuthAccessService _access;
+    private readonly Lazy<string> _dummyHash;
 
     public AuthLoginAppService(
         ISystemUserRepository users,
@@ -38,6 +39,7 @@ public sealed class AuthLoginAppService : IAuthLoginAppService
         _users = users;
         _passwords = passwords;
         _access = access;
+        _dummyHash = new Lazy<string>(() => passwords.HashPassword(Guid.NewGuid().ToString("N")));
     }
 
     public async Task<AuthLoginResult> AuthenticateAsync(
@@ -46,7 +48,10 @@ public sealed class AuthLoginAppService : IAuthLoginAppService
         CancellationToken cancellationToken = default)
     {
         var user = await _users.GetByUsernameAsync(username, cancellationToken);
-        if (user == null || !user.IsActive || !_passwords.VerifyPassword(user.PasswordHash, password))
+        // 无论用户是否存在/启用都执行一次哈希校验，避免通过响应耗时枚举有效用户名。
+        var passwordHash = user?.PasswordHash ?? _dummyHash.Value;
+        var passwordOk = _passwords.VerifyPassword(passwordHash, password);
+        if (user == null || !user.IsActive || !passwordOk)
             return new(AuthLoginStatus.InvalidCredentials);
 
         var access = await _access.GetByUsernameAsync(username, cancellationToken);
