@@ -36,6 +36,7 @@ public class FileCompareController : BaseApiController
     }
 
     [HttpPost("upload")]
+    [RequestSizeLimit(BatchReplyUploadLimits.MultipartBodyLengthLimitBytes)]
     [AuditOperation("upload", "file-compare")]
     [ProducesResponseType(typeof(ApiResponse<FileCompareUploadResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<FileCompareUploadResponse>), StatusCodes.Status400BadRequest)]

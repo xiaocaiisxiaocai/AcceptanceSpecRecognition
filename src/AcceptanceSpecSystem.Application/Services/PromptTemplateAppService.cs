@@ -179,8 +179,9 @@ public sealed class ColumnMappingRuleInitializer
 {
     private readonly IColumnMappingRuleAppService _appService;
     public ColumnMappingRuleInitializer(IColumnMappingRuleAppService appService) => _appService = appService;
+    /// <summary>启动种子：只补缺失的默认词，不恢复管理员已删除（停用）的规则。</summary>
     public Task<int> EnsureAsync(ColumnMappingTargetField? targetField = null, CancellationToken cancellationToken = default) =>
-        _appService.RestoreDefaultsAsync(targetField, cancellationToken);
+        _appService.EnsureDefaultsAsync(targetField, cancellationToken);
     public Task<int> RestoreMissingAsync(ColumnMappingTargetField? targetField = null, CancellationToken cancellationToken = default) =>
         _appService.RestoreDefaultsAsync(targetField, cancellationToken);
 }

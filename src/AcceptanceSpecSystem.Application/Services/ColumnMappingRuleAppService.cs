@@ -12,6 +12,9 @@ public interface IColumnMappingRuleAppService
 {
     Task<List<ColumnMappingRuleDto>> GetAllAsync(bool? enabled, CancellationToken cancellationToken = default);
     Task<List<ColumnMappingRuleDto>> GetEffectiveAsync(int? customerId, CancellationToken cancellationToken = default);
+    /// <summary>仅补齐缺失的内置默认词；已存在（含已停用）的规则不改动。启动种子使用。</summary>
+    Task<int> EnsureDefaultsAsync(ColumnMappingTargetField? targetField, CancellationToken cancellationToken = default);
+    /// <summary>补齐缺失默认词，并重新启用被删除（停用）的内置默认词。管理员显式恢复默认使用。</summary>
     Task<int> RestoreDefaultsAsync(ColumnMappingTargetField? targetField, CancellationToken cancellationToken = default);
     Task<ColumnMappingRuleDto> CreateAsync(CreateColumnMappingRuleRequest request, CancellationToken cancellationToken = default);
     Task<ColumnMappingRuleDto> UpdateAsync(int id, UpdateColumnMappingRuleRequest request, CancellationToken cancellationToken = default);
@@ -43,7 +46,17 @@ public sealed class ColumnMappingRuleAppService : IColumnMappingRuleAppService
         return rules.Select(ToDto).ToList();
     }
 
+    public async Task<int> EnsureDefaultsAsync(ColumnMappingTargetField? targetField, CancellationToken cancellationToken = default) =>
+        await AddMissingDefaultsAsync(targetField, cancellationToken);
+
     public async Task<int> RestoreDefaultsAsync(ColumnMappingTargetField? targetField, CancellationToken cancellationToken = default)
+    {
+        var added = await AddMissingDefaultsAsync(targetField, cancellationToken);
+        var reenabled = await ReenableDisabledBuiltinDefaultsAsync(targetField, cancellationToken);
+        return added + reenabled;
+    }
+
+    private async Task<int> AddMissingDefaultsAsync(ColumnMappingTargetField? targetField, CancellationToken cancellationToken)
     {
         await RepairNormalizedIdentitiesAsync(cancellationToken);
         var added = 0;
@@ -113,7 +126,60 @@ public sealed class ColumnMappingRuleAppService : IColumnMappingRuleAppService
                 }
             }
         }
+
         return added;
+    }
+
+    /// <summary>
+    /// 管理员显式“恢复默认”：在补齐缺失默认词之外，把此前被删除（停用）的内置默认词重新启用。
+    /// 启动时的自动种子只补缺失项，不会走到这里，因此不会让已删除的规则复活。
+    /// </summary>
+    private async Task<int> ReenableDisabledBuiltinDefaultsAsync(
+        ColumnMappingTargetField? targetField,
+        CancellationToken cancellationToken)
+    {
+        var defaults = BuildDefaultPatternKeys(targetField);
+        if (defaults.Count == 0)
+            return 0;
+
+        var disabledBuiltinRules = await _unitOfWork.ColumnMappingRules.Query(asNoTracking: false)
+            .Where(rule =>
+                rule.ScopeKey == ColumnMappingRule.GlobalScopeKey &&
+                rule.Source == ColumnMappingRuleSource.Builtin &&
+                !rule.Enabled)
+            .ToListAsync(cancellationToken);
+
+        var reenabled = 0;
+        foreach (var rule in disabledBuiltinRules)
+        {
+            if (!defaults.Contains((rule.TargetField, rule.NormalizedPattern)))
+                continue;
+
+            rule.Enabled = true;
+            reenabled++;
+        }
+
+        if (reenabled > 0)
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        return reenabled;
+    }
+
+    private static HashSet<(ColumnMappingTargetField Field, string NormalizedPattern)> BuildDefaultPatternKeys(
+        ColumnMappingTargetField? targetField)
+    {
+        var keys = new HashSet<(ColumnMappingTargetField, string)>();
+        foreach (var (columnType, words) in ColumnMappingRuleDefaults.GetAll())
+        {
+            var field = ToTargetField(columnType);
+            if (!field.HasValue || (targetField.HasValue && field.Value != targetField.Value))
+                continue;
+
+            foreach (var word in words)
+                keys.Add((field.Value, ColumnMappingRule.NormalizePattern(word)));
+        }
+
+        return keys;
     }
 
     private async Task RepairNormalizedIdentitiesAsync(CancellationToken cancellationToken)
@@ -286,7 +352,21 @@ public sealed class ColumnMappingRuleAppService : IColumnMappingRuleAppService
     {
         var entity = await _unitOfWork.ColumnMappingRules.GetByIdAsync(id, cancellationToken)
             ?? throw new ApplicationServiceException(400, "规则不存在");
-        _unitOfWork.ColumnMappingRules.Remove(entity);
+
+        // 内置默认词不物理删除，而是停用：启动时的默认词种子只补“缺失”的词，
+        // 物理删除会让管理员删掉的（例如造成误映射的）关键词在下次重启后自动复活。
+        var isBuiltinDefault = entity.Source == ColumnMappingRuleSource.Builtin &&
+            entity.CustomerId is null &&
+            BuildDefaultPatternKeys(targetField: null).Contains((entity.TargetField, entity.NormalizedPattern));
+        if (isBuiltinDefault)
+        {
+            entity.Enabled = false;
+        }
+        else
+        {
+            _unitOfWork.ColumnMappingRules.Remove(entity);
+        }
+
         await _unitOfWork.SaveChangesAsync(cancellationToken);
     }
 

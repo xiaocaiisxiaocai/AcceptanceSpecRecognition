@@ -72,6 +72,11 @@ jobs:
             throw "NuGet audit parser must reject vulnerable package reports"
           }
 
+      - name: Verify publish output contains startup manifest
+        run: |
+          dotnet publish src/AcceptanceSpecSystem.Api/AcceptanceSpecSystem.Api.csproj -c Release --no-restore -o artifacts/publish-check
+          test -f artifacts/publish-check/shared/navigation/navigation-manifest.json
+
       - name: Test
         run: dotnet test AcceptanceSpecSystem.sln --no-restore -m:1 --collect:"XPlat Code Coverage" --results-directory artifacts/backend-coverage
 

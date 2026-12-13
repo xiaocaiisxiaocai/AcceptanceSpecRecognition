@@ -140,6 +140,38 @@ public class ColumnMappingRuleRecoveryTests : IClassFixture<ApiWebApplicationFac
     }
 
     [Fact]
+    public async Task DeletedBuiltinRule_ShouldNotComeBackOnStartupSeed_ButCanBeRestoredExplicitly()
+    {
+        var listJson = await (await _client.GetAsync(BaseUrl)).ReadAsAsync<ApiResponse<JsonElement>>();
+        var builtin = listJson.Data.EnumerateArray().First(item =>
+            item.GetProperty("source").GetInt32() == (int)ColumnMappingRuleSource.Builtin &&
+            item.GetProperty("targetField").GetInt32() == (int)ColumnMappingTargetField.Project &&
+            item.GetProperty("pattern").GetString() == "项目");
+        var id = builtin.GetProperty("id").GetInt32();
+
+        (await _client.DeleteAsync($"{BaseUrl}/{id}")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var initializer = scope.ServiceProvider.GetRequiredService<ColumnMappingRuleInitializer>();
+            await initializer.EnsureAsync();
+        }
+
+        var effective = await (await _client.GetAsync($"{BaseUrl}/effective")).ReadAsAsync<ApiResponse<JsonElement>>();
+        effective.Data.EnumerateArray().Should().NotContain(item =>
+            item.GetProperty("targetField").GetInt32() == (int)ColumnMappingTargetField.Project &&
+            item.GetProperty("pattern").GetString() == "项目",
+            "管理员删除的内置词不能因为重启种子而复活");
+
+        (await _client.PostAsync($"{BaseUrl}/restore-defaults?targetField=Project", null))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+        var restored = await (await _client.GetAsync($"{BaseUrl}/effective")).ReadAsAsync<ApiResponse<JsonElement>>();
+        restored.Data.EnumerateArray().Should().Contain(item =>
+            item.GetProperty("targetField").GetInt32() == (int)ColumnMappingTargetField.Project &&
+            item.GetProperty("pattern").GetString() == "项目");
+    }
+
+    [Fact]
     public async Task Create_WithContainsMode_ShouldSucceed()
     {
         var resp = await _client.PostAsync(BaseUrl, ApiClientJson.ToJsonContent(new

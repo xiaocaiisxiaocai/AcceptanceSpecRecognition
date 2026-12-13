@@ -2,6 +2,7 @@
 using AcceptanceSpecSystem.Api.DTOs;
 using AcceptanceSpecSystem.Api.Models;
 using AcceptanceSpecSystem.Api.Services;
+using AcceptanceSpecSystem.Application.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 
@@ -55,6 +56,7 @@ public class DocumentsController : BaseApiController
     }
 
     [HttpPost("upload")]
+    [RequestSizeLimit(BatchReplyUploadLimits.MultipartBodyLengthLimitBytes)]
     [AuditOperation("upload", "document")]
     [EnableRateLimiting("upload")]
     [ProducesResponseType(typeof(ApiResponse<FileUploadResponse>), StatusCodes.Status200OK)]

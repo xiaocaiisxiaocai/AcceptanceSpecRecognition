@@ -304,7 +304,8 @@ const baseUrl = "/api/matching";
 /** 下载填充结果 */
 export const downloadFillResult = (taskId: string) => {
   return http.request<Blob>("get", `${baseUrl}/download/${taskId}`, {
-    responseType: "blob"
+    responseType: "blob",
+    timeout: 300000
   });
 };
 
@@ -796,6 +797,11 @@ export interface BatchReplyTablePreviewResponse {
 
 const batchReplyBaseUrl = "/api/batch-reply";
 
+// 全局默认超时仅 10 秒，上传/下载/大文件预览必须显式放宽，否则慢网络或大文件会先于服务端超时。
+const uploadRequestTimeout = 120000;
+const tableMetadataRequestTimeout = 60000;
+const downloadRequestTimeout = 300000;
+
 export const uploadBatchReplySource = (
   file: File,
   options?: UploadTransportOptions
@@ -807,6 +813,7 @@ export const uploadBatchReplySource = (
     `${batchReplyBaseUrl}/source/upload`,
     {
       data: formData,
+      timeout: uploadRequestTimeout,
       headers: {
         "Content-Type": "multipart/form-data"
       },
@@ -819,7 +826,8 @@ export const uploadBatchReplySource = (
 export const getBatchReplyTables = (sessionId: string) => {
   return http.request<ApiResponse<TableInfo[]>>(
     "get",
-    `${batchReplyBaseUrl}/sessions/${sessionId}/tables`
+    `${batchReplyBaseUrl}/sessions/${sessionId}/tables`,
+    { timeout: tableMetadataRequestTimeout }
   );
 };
 
@@ -837,6 +845,7 @@ export const getBatchReplyTablePreview = (
     "get",
     `${batchReplyBaseUrl}/sessions/${sessionId}/tables/${tableIndex}/preview`,
     {
+      timeout: tableMetadataRequestTimeout,
       params: options
     }
   );
@@ -856,6 +865,7 @@ export const uploadBatchReplyTargets = (
     `${batchReplyBaseUrl}/targets/upload`,
     {
       data: formData,
+      timeout: uploadRequestTimeout,
       headers: {
         "Content-Type": "multipart/form-data"
       },
@@ -871,7 +881,8 @@ export const getBatchReplyTargetTables = (
 ) => {
   return http.request<ApiResponse<TableInfo[]>>(
     "get",
-    `${batchReplyBaseUrl}/sessions/${sessionId}/targets/${targetId}/tables`
+    `${batchReplyBaseUrl}/sessions/${sessionId}/targets/${targetId}/tables`,
+    { timeout: tableMetadataRequestTimeout }
   );
 };
 
@@ -890,6 +901,7 @@ export const getBatchReplyTargetTablePreview = (
     "get",
     `${batchReplyBaseUrl}/sessions/${sessionId}/targets/${targetId}/tables/${tableIndex}/preview`,
     {
+      timeout: tableMetadataRequestTimeout,
       params: options
     }
   );
@@ -948,6 +960,7 @@ export const executeBatchReply = (data: BatchReplyExecuteRequest) => {
 
 export const downloadBatchReplyResult = (taskId: string) => {
   return http.request<Blob>("get", `${batchReplyBaseUrl}/download/${taskId}`, {
-    responseType: "blob"
+    responseType: "blob",
+    timeout: downloadRequestTimeout
   });
 };

@@ -24,6 +24,14 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- 启动时权限种子必须读取共享导航清单；随构建与发布输出一起复制，避免 IIS 等非 Docker 发布缺文件导致启动失败。 -->
+    <Content Include="..\..\shared\navigation\navigation-manifest.json"
+             Link="shared\navigation\navigation-manifest.json"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="AcceptanceSpecSystem.Api.Tests" />
   </ItemGroup>
 

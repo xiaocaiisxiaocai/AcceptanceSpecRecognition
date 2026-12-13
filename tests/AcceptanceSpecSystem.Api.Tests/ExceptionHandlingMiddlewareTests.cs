@@ -42,6 +42,76 @@ public class ExceptionHandlingMiddlewareTests
             .Which.PropertyNamingPolicy.Should().Be(JsonNamingPolicy.CamelCase);
     }
 
+    [Theory]
+    [InlineData(StatusCodes.Status413PayloadTooLarge, StatusCodes.Status413PayloadTooLarge)]
+    [InlineData(StatusCodes.Status400BadRequest, StatusCodes.Status400BadRequest)]
+    [InlineData(StatusCodes.Status408RequestTimeout, StatusCodes.Status400BadRequest)]
+    public async Task InvokeAsync_WhenServerRejectsRequestBeforeBusinessCode_ShouldKeepClientErrorStatus(
+        int serverStatusCode,
+        int expectedStatusCode)
+    {
+        var middleware = new ExceptionHandlingMiddleware(
+            _ => throw new BadHttpRequestException("Request body too large.", serverStatusCode),
+            NullLogger<ExceptionHandlingMiddleware>.Instance);
+        var context = new DefaultHttpContext();
+        await using var responseBody = new MemoryStream();
+        context.Response.Body = responseBody;
+
+        await middleware.InvokeAsync(context);
+
+        context.Response.StatusCode.Should().Be(expectedStatusCode);
+        responseBody.Position = 0;
+        var text = await new StreamReader(responseBody).ReadToEndAsync();
+        text.Should().NotContain("Request body too large", "服务器内部异常文本不向客户端暴露");
+    }
+
+    [Fact]
+    public void UploadActions_ShouldRaiseRequestSizeLimitToMatchDocumentedUploadLimits()
+    {
+        // 单文件 50MB、批量 100MB 是对用户的承诺；服务器默认请求体上限约 28.6MB，
+        // 不在上传接口上放宽，大于约 28.6MB 的上传会被入口直接拒绝。
+        var uploadActions = new (Type Controller, string Action)[]
+        {
+            (typeof(AcceptanceSpecSystem.Api.Controllers.BatchReplyController), "UploadSource"),
+            (typeof(AcceptanceSpecSystem.Api.Controllers.BatchReplyController), "UploadTargets"),
+            (typeof(AcceptanceSpecSystem.Api.Controllers.BatchReplyController), "Preview"),
+            (typeof(AcceptanceSpecSystem.Api.Controllers.FileCompareController), "Upload"),
+            (typeof(AcceptanceSpecSystem.Api.Controllers.DocumentsController), "UploadFile")
+        };
+
+        foreach (var (controller, action) in uploadActions)
+        {
+            var method = controller.GetMethod(action);
+            method.Should().NotBeNull($"{controller.Name}.{action} 应存在");
+            var attribute = method!.GetCustomAttribute<Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute>();
+            attribute.Should().NotBeNull($"{controller.Name}.{action} 必须显式放宽请求体上限");
+            var bytes = (long)typeof(Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute)
+                .GetField("_bytes", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(attribute)!;
+            bytes.Should().Be(
+                AcceptanceSpecSystem.Application.Services.BatchReplyUploadLimits.MultipartBodyLengthLimitBytes);
+        }
+    }
+
+    [Fact]
+    public void ApiProject_ShouldRaiseIisRequestFilteringLimitForUploads()
+    {
+        var webConfig = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "src", "AcceptanceSpecSystem.Api", "web.config"));
+
+        webConfig.Should().Contain("maxAllowedContentLength=\"110100480\"");
+    }
+
+    private static string FindRepositoryRoot()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory != null && !File.Exists(Path.Combine(directory.FullName, "AcceptanceSpecSystem.sln")))
+        {
+            directory = directory.Parent;
+        }
+
+        return directory?.FullName ?? throw new InvalidOperationException("未找到仓库根目录");
+    }
+
     [Fact]
     public async Task InvokeAsync_WhenOperationCanceledWithoutRequestAbort_ShouldReturn408()
     {
