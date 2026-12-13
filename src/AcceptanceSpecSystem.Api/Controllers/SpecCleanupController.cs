@@ -43,6 +43,7 @@ public sealed class SpecCleanupController : BaseApiController
     }
 
     [HttpGet("scans/{scanId}")]
+    [AuditOperation("read", "spec-cleanup", recordSuccessful: false)]
     public async Task<ActionResult<ApiResponse<SpecCleanupScanStatusModel>>> GetScanStatus(
         string scanId,
         CancellationToken cancellationToken = default)
