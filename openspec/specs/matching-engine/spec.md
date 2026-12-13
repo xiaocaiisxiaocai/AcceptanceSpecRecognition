@@ -220,7 +220,7 @@
 - **AND** 为每项证据标记标准化结果与关系类型
 
 ### Requirement: 关键冲突证据保守降级
-系统 SHALL 在最终排序前优先检查关键字段冲突证据，并对存在冲突证据的候选保守降级为人工确认，而不是直接自动采用。当且仅当 `EnableLlmSemanticPriority` 开启时，系统 SHALL 允许 LLM 等价裁决（判定 `equivalent` 且自评置信度不低于 `LlmEquivalenceMinConfidence`）覆盖该保守降级；该开关关闭时保守降级为绝对门禁，LLM 裁决不可覆盖。
+系统 SHALL 在最终排序前优先检查关键字段冲突证据，并对存在冲突证据的候选保守降级为人工确认，而不是直接自动采用。当且仅当 `EnableLlmSemanticPriority` 开启时，系统 SHALL 允许 LLM 等价裁决（判定 `equivalent` 且自评置信度不低于 `LlmEquivalenceMinConfidence`）覆盖比较符、方向/极性、否定语义等语义方向类冲突的保守降级；量纲型硬冲突（数值/单位不等价、温度跨温标、尺寸元组位置不一致）在任何模式下 SHALL 保持保守降级，LLM 裁决不可覆盖。该开关关闭时保守降级为绝对门禁，LLM 裁决不可覆盖。
 
 #### Scenario: 数值约束明确冲突
 - **GIVEN** 源文本包含"宽度小于0.5cm"
@@ -235,13 +235,20 @@
 - **THEN** 系统为该候选生成冲突证据与问题说明
 - **AND** 不得因为文本语义接近而提升为自动采用结果
 
-#### Scenario: 语义优先模式下 LLM 等价覆盖冲突降级
+#### Scenario: 语义优先模式下 LLM 等价覆盖语义方向类冲突降级
 - **GIVEN** `EnableLlmSemanticPriority` 已开启
-- **AND** 当前最佳候选存在关键字段冲突证据
+- **AND** 当前最佳候选仅存在方向/极性、比较符或否定语义类冲突证据
 - **AND** LLM 等价裁决返回 `equivalent` 且自评置信度不低于 `LlmEquivalenceMinConfidence`
 - **WHEN** 系统生成最终决策
 - **THEN** 系统 SHALL 允许自动采用该候选，覆盖保守降级
 - **AND** 系统 SHALL 在结果说明中标注该结果由语义优先模式下的 LLM 裁决放行
+
+#### Scenario: 语义优先模式下量纲型硬冲突不可被覆盖
+- **GIVEN** `EnableLlmSemanticPriority` 已开启
+- **AND** 当前最佳候选存在数值/单位不等价、温度跨温标或尺寸元组冲突
+- **WHEN** LLM 等价裁决返回 `equivalent`，且自评置信度不低于 `LlmEquivalenceMinConfidence`
+- **THEN** 系统 SHALL 将该候选保守降级为人工确认
+- **AND** 系统 SHALL NOT 自动采用该候选
 
 #### Scenario: 标准模式下冲突降级不可被覆盖
 - **GIVEN** `EnableLlmSemanticPriority` 关闭
@@ -291,7 +298,7 @@
 - **AND** 不得自动采用该匹配结果
 
 ### Requirement: 自动采用门禁
-系统 SHALL 仅在 AI 等价裁决明确通过、证据充分且无需人工确认时自动采用匹配结果。在标准模式下，自动采用以"不存在关键冲突证据"为前提；在 `EnableLlmSemanticPriority` 开启时，存在关键冲突证据的候选 SHALL 改由 LLM 等价裁决决定是否自动采用，而不是被前置拦截。
+系统 SHALL 仅在 AI 等价裁决明确通过、证据充分且无需人工确认时自动采用匹配结果。在标准模式下，自动采用以"不存在关键冲突证据"为前提；在 `EnableLlmSemanticPriority` 开启时，存在语义方向类冲突证据的候选 SHALL 改由 LLM 等价裁决决定是否自动采用，而不是被前置拦截；存在量纲型硬冲突的候选 SHALL 转人工确认。
 
 #### Scenario: 满足自动采用条件
 - **GIVEN** 最佳候选不存在关键冲突证据
@@ -311,8 +318,9 @@
 - **GIVEN** `EnableLlmSemanticPriority` 已开启
 - **AND** 最佳候选存在关键冲突证据
 - **WHEN** 系统进入自动采用门禁
-- **THEN** 系统 SHALL 调用 LLM 等价裁决，由裁决结果决定是否自动采用
-- **AND** 系统 SHALL NOT 仅因存在冲突证据就直接拦截为人工确认
+- **THEN** 系统 SHALL 调用 LLM 等价裁决
+- **AND** 仅当冲突均为语义方向类时，系统 SHALL 由裁决结果决定是否自动采用
+- **AND** 存在量纲型硬冲突时，系统 SHALL 转人工确认
 
 ### Requirement: AI 等价裁决门禁
 The system SHALL support AI equivalence adjudication as an optional smart-fill gate, and SHALL NOT run it during synchronous matching unless the matching configuration explicitly enables it.
@@ -485,7 +493,7 @@ The system SHALL support AI equivalence adjudication as an optional smart-fill g
 - **AND** 系统将结果降级为人工确认
 
 ### Requirement: LLM 语义优先模式
-系统 SHALL 提供可选的 LLM 语义优先模式（`EnableLlmSemanticPriority`，默认关闭）。开启后，LLM 等价裁决具有最高权威，覆盖确定性硬冲突门禁，以最大化语义命中率；关闭时系统行为与标准模式完全一致。
+系统 SHALL 提供可选的 LLM 语义优先模式（`EnableLlmSemanticPriority`，默认关闭）。开启后，LLM 等价裁决对语义方向类硬冲突（比较符、方向/极性、否定语义）具有最高权威，以提高语义命中率；量纲型硬冲突（数值/单位、温度跨温标、尺寸元组）仍为确定性门禁，不受该模式影响。关闭时系统行为与标准模式完全一致。
 
 #### Scenario: 默认关闭不影响标准模式
 - **GIVEN** 请求未开启 `EnableLlmSemanticPriority`
@@ -493,13 +501,20 @@ The system SHALL support AI equivalence adjudication as an optional smart-fill g
 - **THEN** 系统 SHALL 保持硬冲突绝对门禁优先级
 - **AND** 硬冲突行 SHALL 强制人工确认，AI 裁决不可覆盖
 
-#### Scenario: 语义优先模式下 LLM 等价覆盖硬冲突
+#### Scenario: 语义优先模式下 LLM 等价覆盖语义方向类硬冲突
 - **GIVEN** 请求开启 `EnableLlmSemanticPriority`
-- **AND** 当前最佳候选存在硬冲突（数值/单位/比较符/温度/方向差异）
+- **AND** 当前最佳候选仅存在比较符、方向/极性或否定语义类硬冲突
 - **WHEN** LLM 等价裁决返回 `equivalent`
 - **AND** LLM 自评置信度大于等于 `LlmEquivalenceMinConfidence`
 - **THEN** 系统 SHALL 将该结果判定为自动填充
 - **AND** 系统 SHALL 在结果说明中标注「语义优先模式下交由 LLM 裁决」
+
+#### Scenario: 语义优先模式下量纲型硬冲突仍强制人工
+- **GIVEN** 请求开启 `EnableLlmSemanticPriority`
+- **AND** 源规格为"转速3000rpm"，候选规格为"转速300rpm"
+- **WHEN** LLM 等价裁决返回 `equivalent`
+- **THEN** 系统 SHALL 将该行标记为需要人工确认
+- **AND** 系统 SHALL NOT 自动填充
 
 #### Scenario: 语义优先模式下硬冲突行进入 LLM 裁决
 - **GIVEN** 请求开启 `EnableLlmSemanticPriority`
@@ -773,4 +788,282 @@ The system SHALL support AI equivalence adjudication as an optional smart-fill g
 - **WHEN** 系统生成结构识别结果
 - **THEN** 系统丢弃该召回结果
 - **AND** 保留确定性规则识别和健康检查结果
+
+### Requirement: 自动填充放行闸门
+
+系统 SHALL 只在存在可信依据且无硬冲突时自动放行；LLM 未实际裁决、候选歧义、硬冲突或型号冲突的行一律转人工确认。
+
+#### Scenario: LLM 熔断后的强 Embedding 行
+- **GIVEN** LLM 连续失败触发熔断
+- **WHEN** 后续行 Embedding 分很高但未经 LLM 裁决
+- **THEN** 该行转人工确认，不自动填充
+
+#### Scenario: 歧义行不走语义优先
+- **GIVEN** 启用语义优先模式且 Top-1 与 Top-2 分差过小
+- **WHEN** LLM 判定等价
+- **THEN** 该行转人工确认
+
+#### Scenario: 流式复核遇硬冲突
+- **GIVEN** 服务端重算的最佳匹配含硬冲突
+- **WHEN** LLM 流式复核给出高分
+- **THEN** 决定为人工确认，不签发自动填充许可
+
+#### Scenario: 多型号部分不一致
+- **GIVEN** 源项与候选各含两个型号，一个相同、一个不同
+- **WHEN** 生成匹配证据
+- **THEN** 产生型号冲突问题并转人工确认
+
+### Requirement: 高 Embedding 语义自动通过不得在 LLM 未实际裁决时放行
+系统 SHALL 仅在 LLM 等价裁决真实返回 `uncertain` 时，允许 Embedding 分达到 `EmbeddingSemanticAutoApplyThreshold` 的候选凭语义相似度自动通过；LLM 调用失败、超时、熔断或批次额度耗尽而回退的结果 SHALL 视为未裁决并转人工确认。
+
+#### Scenario: LLM 调用失败时高 Embedding 候选转人工
+- **GIVEN** `EmbeddingSemanticAutoApplyThreshold` 为 0.9
+- **AND** 当前最佳候选 Embedding 分为 0.95 且无冲突证据
+- **WHEN** LLM 等价裁决调用抛出异常或超时
+- **THEN** 系统 SHALL 将该行标记为需要人工确认
+- **AND** 系统 SHALL NOT 自动填充
+
+#### Scenario: LLM 真实返回 uncertain 时允许高 Embedding 兜底
+- **GIVEN** `EmbeddingSemanticAutoApplyThreshold` 为 0.9
+- **AND** 当前最佳候选 Embedding 分为 0.95、无冲突证据且不歧义
+- **WHEN** LLM 等价裁决成功返回 `uncertain`
+- **THEN** 系统 MAY 凭 Embedding 语义相似度自动通过该候选
+- **AND** 系统 SHALL 在结果说明中标注建议优先复查
+
+### Requirement: 数值单位识别区分大小写
+系统 SHALL 在数值单位识别与归一化中区分单位大小写，`mΩ` 与 `MΩ`、`mW` 与 `MW` 等前缀不同的单位 SHALL 归一到各自的量纲基准值，并支持 `mΩ`、`μΩ` 电阻单位。
+
+#### Scenario: 毫欧与兆欧判定为数值冲突
+- **GIVEN** 源规格为"阻值 10mΩ"，候选规格为"阻值 10MΩ"
+- **WHEN** 系统完成数值单位冲突扫描
+- **THEN** 系统 SHALL 生成 `numeric_unit_conflict` 硬冲突
+- **AND** 系统 SHALL NOT 自动填充该候选
+
+### Requirement: 近似规范化命中须比对裸数字并判定歧义
+系统 SHALL 在近似规范化确定性命中前，除带单位的归一数值外，单独比对规格中的无单位裸数字集合；裸数字不存在单位换算，数量不同或任一对应项数值不一致时 SHALL NOT 判为近似命中。仅规格模式下近似规范化命中多条候选时，系统 SHALL 将结果标记为歧义并转人工确认。
+
+#### Scenario: 裸数字差异不得被骨架抹平
+- **GIVEN** 源规格为"额定电压220V，长度300"，候选规格为"额定电压220V，长度3000"
+- **WHEN** 系统执行近似规范化匹配
+- **THEN** 系统 SHALL NOT 将该候选判为近似命中
+- **AND** 系统 SHALL NOT 确定性自动填充
+
+#### Scenario: 仅规格模式近似命中多条候选判歧义
+- **GIVEN** 匹配模式为仅规格
+- **AND** 两条候选规格经规范化后与源规格在工程容差内等价，但验收结论不同
+- **WHEN** 系统执行近似规范化匹配
+- **THEN** 系统 SHALL 将结果标记为歧义
+- **AND** 系统 SHALL 将该行标记为需要人工确认
+
+### Requirement: 项目名包含关系须满足长度比
+系统 SHALL 仅在较短项目名长度不低于较长项目名长度 70% 时，将项目名子串包含关系计为接近分（0.85）；否则 SHALL 计为 0.5，避免短项目名被长项目名包含而抬高跨项目候选。
+
+#### Scenario: 短项目名被长项目名包含
+- **GIVEN** 源项目为"A机"，候选项目为"A机型B"，规格完全一致
+- **WHEN** 系统计算项目得分
+- **THEN** 项目得分 SHALL 为 0.5
+
+### Requirement: 原文精确命中须先通过硬冲突检查
+系统 SHALL 在原文精确层（项目与规格文本归一后完全一致）命中前执行冲突扫描；扫描出任何硬冲突时 SHALL NOT 以精确命中直接采用，也 SHALL NOT 为该候选写入等价裁决结论，而应交由后续匹配流程按冲突转人工确认。
+
+#### Scenario: 仅单位前缀大小写不同的精确键
+- **GIVEN** 源规格为"阻值 10mΩ"，候选规格为"阻值 10MΩ"，项目相同
+- **WHEN** 系统执行原文精确层匹配
+- **THEN** 系统 SHALL NOT 将选择方式记为精确命中
+- **AND** 系统 SHALL 生成 `numeric_unit_conflict` 硬冲突并将该行标记为需要人工确认
+
+### Requirement: 同单位数值比较不得套用换算容差
+系统 SHALL 仅在两侧数值经过跨单位换算时套用 0.1% 工程容差；两侧原文单位完全相同（区分大小写）时，系统 SHALL 要求数值一致，任何差异 SHALL 判为数值不等价。该规则 SHALL 同时适用于冲突扫描与近似规范化命中。
+
+#### Scenario: 同单位小幅差异判为冲突
+- **GIVEN** 源规格为"外径 25.000mm"，候选规格为"外径 25.020mm"
+- **WHEN** 系统执行匹配
+- **THEN** 系统 SHALL 生成 `numeric_unit_conflict` 硬冲突
+- **AND** 系统 SHALL NOT 确定性自动填充
+
+#### Scenario: 跨单位换算取整仍在容差内
+- **GIVEN** 源规格为"外径 1in"，候选规格为"外径 25.42mm"
+- **WHEN** 系统执行近似规范化匹配
+- **THEN** 系统 SHALL 判为近似命中并确定性自动填充
+
+### Requirement: 中文数字表达差异须阻断无裁决自动通过
+系统 SHALL 识别带常用单位（长度、角度、百分比、时间、周期、次数、倍数及台/件/套）的中文数字表达；两侧此类表达不一致时 SHALL 生成 `unsupported_format_token` 警告，禁止确定性自动填充与高 Embedding 语义自动通过。
+
+#### Scenario: 三十天与三天
+- **GIVEN** 源规格为"保修期三十天"，候选规格为"保修期三天"，Embedding 相似度高于语义自动通过阈值
+- **AND** 未启用 LLM 等价裁决
+- **WHEN** 系统执行匹配
+- **THEN** 系统 SHALL 生成 `unsupported_format_token` 警告
+- **AND** 系统 SHALL 将该行标记为需要人工确认
+
+### Requirement: 智能结构列语义召回使用结构化输出约束
+系统 MUST 对要求 JSON 的列语义召回使用供应商支持的结构化输出约束，并继续执行服务端结构和业务校验。
+
+#### Scenario: Ollama 返回符合 Schema 的候选
+- **WHEN** 系统通过 Ollama 原生非流式接口执行列语义召回
+- **THEN** 请求携带约束 `suggestions`、字段枚举、列索引和置信度的 JSON Schema
+- **AND** 后端仍校验列索引范围、字段冲突和保守采用门禁
+
+#### Scenario: 非法结构在预算内修正一次
+- **GIVEN** 模型成功返回但输出未通过结构解析
+- **AND** 当前列语义召回总超时预算仍然充足
+- **WHEN** 系统处理该格式错误
+- **THEN** 系统可以对同一服务执行最多一次结构修正重试
+- **AND** 不切换到其他服务
+- **AND** 不把格式错误标记为服务基础设施不可用
+
+#### Scenario: 修正失败保留规则结果
+- **GIVEN** 结构修正后输出仍然无效或总预算已经耗尽
+- **WHEN** 系统生成智能结构识别结果
+- **THEN** 系统丢弃该 LLM 结果并保留规则识别结果
+- **AND** AI 执行摘要报告 `invalidOutput` 或 `timeout`
+
+### Requirement: 匹配与填充流水线遵守取消和并发预算
+系统 MUST 为高成本的候选生成、Embedding、LLM 复核、文档解析与写回子任务设置可配置并发预算，并从 API 请求或宿主生命周期传播取消信号；资源治理不得改变既有匹配排序和决策语义。
+
+#### Scenario: 等待匹配并发预算时取消
+- **GIVEN** 高成本匹配任务已达到配置并发上限
+- **WHEN** 等待中的请求被客户端取消
+- **THEN** 系统停止等待且不启动新的 Embedding、LLM 或文档处理子任务
+- **AND** 已取得的 keyed lease 或 semaphore permit 被释放
+
+#### Scenario: 匹配处理中收到取消
+- **WHEN** 匹配、复核或填充流水线收到取消信号
+- **THEN** 系统在可安全中断的批次边界停止调度后续候选和行
+- **AND** 已启动且支持取消的外部调用接收同一取消信号
+- **AND** 不把取消结果写成成功任务快照或完整填充产物
+
+#### Scenario: 并发预算不改变决策
+- **GIVEN** 两次请求使用相同输入、候选数据和匹配配置
+- **WHEN** 系统分别在不同允许范围内的并发预算下完成处理
+- **THEN** 两次请求产生相同的候选排序、证据和最终决策
+- **AND** 并发预算只影响吞吐与等待时间
+
+### Requirement: 匹配资源治理具备压力与故障回归
+系统 MUST 对匹配和填充资源治理执行可重复的压力与故障测试，验证峰值并发、取消和外部服务失败不会泄漏 permit、文件句柄或后台任务。
+
+#### Scenario: 峰值并发后资源回落
+- **WHEN** 测试并发执行多文件、多表和多行匹配请求并等待全部结束
+- **THEN** 活跃匹配 permit、文档文件句柄和临时任务数量回落到基线
+- **AND** 后续请求仍能取得预算并正常执行
+
+#### Scenario: 外部 AI 调用失败
+- **WHEN** Embedding 或 LLM 调用超时、失败或被取消
+- **THEN** 系统按既有失败/人工确认策略返回
+- **AND** 释放并发预算且不继续调度不必要的后续工作
+
+### Requirement: 智能填充候选按源文件组织精确隔离
+系统 MUST 在智能填充的同步预览、流式复核和执行前权威重算中，只使用源文件业务归属组织内的验收规格候选。
+
+#### Scenario: A 部门文件执行匹配
+- **GIVEN** 源文件归属 A 部门且 A、B 部门存在相同项目或规格文本
+- **WHEN** 管理员或普通用户执行智能填充
+- **THEN** 候选集合只包含 A 部门验收规格
+- **AND** B 部门验收规格不得参与召回、重排、复核或最终写回
+
+### Requirement: 数据导入重复检测按源文件组织精确隔离
+系统 MUST 在数据导入的精确重复、语义重复和 LLM 重复复核中，只比较源文件业务归属组织内的数据。
+
+#### Scenario: 不同部门存在相同规格
+- **GIVEN** B 部门已有一条与 A 部门待导入行文本相同的规格
+- **WHEN** A 部门文件执行导入重复检测
+- **THEN** B 部门记录不构成重复或覆盖候选
+- **AND** 新增规格归属 A 部门
+
+### Requirement: 智能结构识别限制 LLM 调用范围
+系统 MUST 将智能结构识别的 LLM 调用限制为用户明确选择的服务，并在同一文档内共享失败状态，避免一个故障服务按表格重复超时。
+
+#### Scenario: 未开启辅助时调用预算为零
+- **GIVEN** 智能结构识别未开启 LLM 辅助
+- **WHEN** 文档包含多个表格或工作表
+- **THEN** 每个表格均只执行确定性识别
+- **AND** 整个请求的 LLM 调用次数为零
+
+#### Scenario: 认证或连接失败后停止后续调用
+- **GIVEN** 多表文档开启 LLM 辅助并选择一个服务
+- **AND** 第一次 LLM 调用发生认证失败、连接失败或超时
+- **WHEN** 系统继续处理文档剩余表格
+- **THEN** 后续表格不得再次调用该 LLM
+- **AND** 后续表格继续生成确定性识别结果
+- **AND** 系统不得切换到其他 LLM 服务
+
+#### Scenario: 所选服务成功时仍受调用预算约束
+- **GIVEN** 所选 LLM 服务可用
+- **WHEN** 多个歧义表格需要辅助裁决
+- **THEN** 系统只在现有共享调用预算内调用所选服务
+- **AND** 预算耗尽后继续使用确定性结果
+
+### Requirement: 智能结构识别支持表内多个连续区域
+系统 SHALL 在单个 Excel Sheet 或 Word 表格内识别重复表头块，并为每个通过确定性健康检查的数据块生成独立逻辑区域。
+
+#### Scenario: 重复表头分割两个区域
+- **GIVEN** 同一 Sheet 在第 8 行和第 125–126 行出现两组字段表头
+- **AND** 两组表头后分别存在连续的项目和规格数据
+- **WHEN** 系统执行智能结构识别
+- **THEN** 系统生成第 9–112 行和第 128–143 行两个区域候选
+- **AND** 章节说明、重复表头和区域之间的行不属于任一区域
+
+#### Scenario: 单区域文件保持原行为
+- **GIVEN** 表格只有一组可信表头和一个连续数据区
+- **WHEN** 系统执行智能结构识别
+- **THEN** 系统返回一个逻辑区域
+- **AND** 其表头、列映射和数据范围与既有单区域结果等价
+
+### Requirement: 多区域逐区执行确定性健康检查
+系统 MUST 对每个区域独立检查坐标、重叠、有效数据比例、必需字段和合并单元格列冲突，只有所有必要检查通过的区域才允许自动采用。
+
+#### Scenario: 区域重叠降级确认
+- **GIVEN** 两个区域候选的数据范围发生重叠
+- **WHEN** 系统执行健康检查
+- **THEN** 系统不得同时自动采用这两个区域
+- **AND** 返回可解释的范围冲突问题
+
+#### Scenario: 规格列与验收列落在同一合并区域
+- **GIVEN** 某区域的规格列和验收列对应同一个横向合并单元格
+- **WHEN** 系统执行健康检查
+- **THEN** 该区域降级为需要确认
+- **AND** 系统不得把规格列自动作为验收写回列
+
+#### Scenario: 已确认多区域模板稳定命中后自动采用
+- **GIVEN** 用户已确认并保存包含多个区域的客户模板
+- **AND** 当前文件的区域数量、坐标、表头、字段列和健康检查均与该模板一致
+- **WHEN** 系统再次执行智能结构识别
+- **THEN** 系统自动采用该多区域模板，不得仅因区域数量大于一而降级为需要确认
+- **AND** 若发现新增区域、结构变化或任一区域校验错误，系统仍降级为需要确认并返回可解释问题
+
+### Requirement: 区域执行严格限制在闭区间
+系统 MUST 在数据导入和智能填充提取、匹配与写回时严格限制到每个区域的闭区间，不得仅依赖空行过滤推断区域终点。
+
+#### Scenario: 非空章节行仍被排除
+- **GIVEN** 两个有效区域之间存在项目列或规格列非空的校验说明行
+- **WHEN** 系统执行导入或智能填充
+- **THEN** 这些行因不在任何区域闭区间而被排除
+- **AND** `FilterEmptySourceRows` 不承担章节边界识别职责
+
+### Requirement: 验收规格引用次数按最终采用行累计
+
+系统 SHALL 在智能填充最终成功提交时，按实际采用已有验收规格的行数累计该规格当前内容版本的引用次数。
+
+#### Scenario: 每个最终采用行累计一次
+- **GIVEN** 多个填充行最终采用同一条已有验收规格
+- **AND** 该规格的验收或备注至少一项包含有效内容
+- **WHEN** 填充执行成功提交
+- **THEN** 系统按最终采用行数增加该规格的引用次数
+- **AND** 不把预览候选、未采用行或失败执行计入引用次数
+
+#### Scenario: 空填充内容不累计
+- **GIVEN** 某条验收规格的验收和备注均为空白
+- **WHEN** 填充执行最终采用该规格
+- **THEN** 系统不增加该规格的引用次数
+
+#### Scenario: 并发执行不丢失增量
+- **GIVEN** 两个独立填充执行并发采用同一条验收规格
+- **WHEN** 两个执行均成功提交
+- **THEN** 系统原子累计两个执行产生的全部采用行数
+
+#### Scenario: 幂等重放不重复累计
+- **GIVEN** 某个执行请求已经成功提交并累计引用次数
+- **WHEN** 客户端使用同一执行请求标识重放请求
+- **THEN** 系统返回既有执行结果
+- **AND** 不再次增加引用次数
 
