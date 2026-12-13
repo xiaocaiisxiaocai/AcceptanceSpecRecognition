@@ -159,6 +159,9 @@ export function useDataImportSmartStructureRecognition({
     }
   };
 
+  /** 应用版本：并发调用时只允许最后一次调用写入状态，旧调用的后续写入被丢弃。 */
+  let smartApplyVersion = 0;
+
   const applySmartRecognizedTables = async (
     tables = recognizedTables.value,
     sourceFile = uploadedFile.value,
@@ -174,6 +177,8 @@ export function useDataImportSmartStructureRecognition({
       return false;
     }
 
+    const applyVersion = ++smartApplyVersion;
+    const isLatestApply = () => applyVersion === smartApplyVersion;
     const sourceFileId = sourceFile.fileId;
     const preservedExcludedRows = new Map<
       number,
@@ -201,7 +206,11 @@ export function useDataImportSmartStructureRecognition({
         smartTableInfos.value.length > 0
           ? smartTableInfos.value
           : await loadUploadedFileMetadata(sourceFile);
-      if (!tableInfos || !isCurrentSmartFlow(sourceFileId, flowVersion)) {
+      if (
+        !tableInfos ||
+        !isCurrentSmartFlow(sourceFileId, flowVersion) ||
+        !isLatestApply()
+      ) {
         return false;
       }
       smartTableInfos.value = tableInfos;
@@ -250,6 +259,8 @@ export function useDataImportSmartStructureRecognition({
         initialText: "正在生成导入预览...",
         completeText: "导入预览已生成，正在进入确认页..."
       });
+      // 等待预览期间若已有更新的应用调用，丢弃本次后续写入，避免覆盖新状态。
+      if (!isLatestApply()) return false;
       if (options.preserveExcludedRows) {
         excludedRowIndexMap.value = Object.fromEntries(
           configs.flatMap(config => {
