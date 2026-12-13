@@ -608,6 +608,94 @@ public class ImportDuplicateDetectionTests : IClassFixture<ApiWebApplicationFact
     }
 
     [Fact]
+    public async Task ImportExcel_WhenSpecificationExceedsVersionSnapshotLimit_ShouldReportRowLevelError()
+    {
+        var seeded = await SeedImportScopeAsync();
+        var fileId = await UploadExcelAsync(CreateExcelBytes(new[]
+        {
+            ("P-LONG", new string('长', 4001), "A-1", "R-1")
+        }), "too-long-specification.xlsx");
+
+        var response = await ImportExcelAsync(new
+        {
+            fileId,
+            sheetIndex = 0,
+            customerId = seeded.CustomerId,
+            processId = seeded.ProcessId,
+            headerRowStart = 1,
+            headerRowCount = 1,
+            dataStartRow = 2,
+            projectColumn = 1,
+            specificationColumn = 2,
+            acceptanceColumn = 3,
+            remarkColumn = 4
+        });
+
+        var json = await response.ReadAsAsync<ApiResponse<JsonElement>>();
+        json.Data.GetProperty("failedCount").GetInt32().Should().Be(1);
+        json.Data.GetProperty("errors").EnumerateArray().Single()
+            .GetProperty("message").GetString().Should().Contain("规格内容").And.Contain("4000");
+        (await CountSpecsForAsync(seeded.CustomerId, seeded.ProcessId)).Should().Be(0);
+    }
+
+    private async Task<int> CountSpecsForAsync(int customerId, int processId)
+    {
+        using var scope = _factory.Services.CreateScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        return await dbContext.AcceptanceSpecs.CountAsync(spec =>
+            spec.CustomerId == customerId && spec.ProcessId == processId);
+    }
+
+    [Fact]
+    public async Task ImportExcel_WhenRoundHasPendingConflictAndNewRow_ShouldNotPersistNewRowBeforeConfirmation()
+    {
+        var seeded = await SeedImportScopeAsync();
+        await SeedExistingSpecAsync(
+            seeded.CustomerId,
+            seeded.ProcessId,
+            "P-EXIST",
+            "S-EXIST",
+            "A-OLD",
+            "R-OLD");
+
+        var fileId = await UploadExcelAsync(CreateExcelBytes(new[]
+        {
+            ("P-EXIST", "S-EXIST", "A-NEW", "R-NEW"),
+            ("P-BRAND-NEW", "S-BRAND-NEW", "A-1", "R-1")
+        }), "pending-with-new-row.xlsx");
+
+        // 前端每次导入都会带 executionRequestId，这条路径此前没有被测试覆盖。
+        var response = await ImportExcelAsync(new
+        {
+            fileId,
+            sheetIndex = 0,
+            customerId = seeded.CustomerId,
+            processId = seeded.ProcessId,
+            headerRowStart = 1,
+            headerRowCount = 1,
+            dataStartRow = 2,
+            projectColumn = 1,
+            specificationColumn = 2,
+            acceptanceColumn = 3,
+            remarkColumn = 4,
+            executionRequestId = Guid.NewGuid().ToString("N")
+        });
+
+        var json = await response.ReadAsAsync<ApiResponse<JsonElement>>();
+        json.Data.GetProperty("requiresConfirmation").GetBoolean().Should().BeTrue();
+
+        using var scope = _factory.Services.CreateScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var projects = await dbContext.AcceptanceSpecs
+            .Where(spec => spec.CustomerId == seeded.CustomerId && spec.ProcessId == seeded.ProcessId)
+            .Select(spec => spec.Project)
+            .ToListAsync();
+        projects.Should().BeEquivalentTo(new[] { "P-EXIST" }, "待确认轮次不能把尚未确认的新增行提前写入数据库");
+        (await dbContext.AcceptanceSpecContentVersions
+            .CountAsync(version => version.Project == "P-BRAND-NEW")).Should().Be(0);
+    }
+
+    [Fact]
     public async Task ImportExcel_WhenConfirmationRoundStillHasPendingRows_ShouldPersistAlreadyConfirmedOverwrite()
     {
         var seeded = await SeedImportScopeAsync();

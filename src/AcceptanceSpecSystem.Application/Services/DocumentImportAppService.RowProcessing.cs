@@ -29,6 +29,16 @@ public sealed partial class DocumentImportAppService
             cancellationToken);
     }
 
+    private static void EnsureImportFieldLength(int rowIndex, string fieldName, string? value, int maxLength)
+    {
+        if (value is not null && value.Length > maxLength)
+        {
+            throw new ApplicationServiceException(
+                400,
+                $"第 {rowIndex + 1} 行{fieldName}长度 {value.Length} 超过上限 {maxLength}，请精简后重试");
+        }
+    }
+
     private async Task ProcessImportRowAsync(
         ImportExecutionContext context,
         int tableIndex,
@@ -53,6 +63,13 @@ public sealed partial class DocumentImportAppService
         var normalizedSpecification = NormalizeText(row.Specification);
         var normalizedAcceptance = NormalizeText(row.Acceptance);
         var normalizedRemark = NormalizeText(row.Remark);
+
+        // 主表列是 longtext，但内容版本快照表是 varchar(500/4000/4000/2000)。
+        // 超长内容到提交时才会因 “Data too long” 回滚整次导入，且只给通用错误，这里提前给出行级提示。
+        EnsureImportFieldLength(row.RowIndex, "项目", normalizedProject, 500);
+        EnsureImportFieldLength(row.RowIndex, "规格内容", normalizedSpecification, 4000);
+        EnsureImportFieldLength(row.RowIndex, "验收标准", normalizedAcceptance, 4000);
+        EnsureImportFieldLength(row.RowIndex, "备注", normalizedRemark, 2000);
 
         if (await TryApplyExplicitPendingDecisionAsync(
                 context,
@@ -189,11 +206,8 @@ public sealed partial class DocumentImportAppService
             context.OwnerOrgUnitId);
         context.SpecsToInsert.Add(spec);
         context.PendingInsertedSpecs.Add(spec);
-        await _contentVersionCoordinator.CreateInitialSnapshotAsync(
-            spec,
-            "document-import",
-            context.UserId,
-            cancellationToken: cancellationToken);
+        // 初始版本快照带 AcceptanceSpec 导航，加入 DbContext 会把新规格一并标记为 Added。
+        // 待确认轮次也会 SaveChanges，因此快照必须推迟到真正提交 SpecsToInsert 时再创建。
     }
 
     private async Task<bool> TryApplyPendingDecisionAsync(

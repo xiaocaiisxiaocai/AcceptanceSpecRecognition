@@ -84,6 +84,41 @@ public class SmartConfigConfirmLearningTests : IClassFixture<ApiWebApplicationFa
     }
 
     [Fact]
+    public async Task Confirm_WhenCustomerCorrectsHeaderToAnotherField_ShouldDisableOlderLearnedRule()
+    {
+        var customerId = await CreateCustomerAsync("确认学习-更正客户");
+        await ConfirmHeaderAsync(customerId, "名称", targetField: 1);
+        var secondFileId = await UploadConfirmationFileAsync(["项次", "名称"]);
+        var secondResponse = await _client.PostAsync("/api/smart-config/confirm", ApiClientJson.ToJsonContent(new
+        {
+            fileId = secondFileId,
+            customerId,
+            templateName = $"客户{customerId}-更正模板",
+            headers = new[] { "项次", "名称" },
+            projectColumnIndex = 0,
+            specificationColumnIndex = 1,
+            headerRowIndex = 0,
+            headerRowCount = 1,
+            dataStartRowIndex = 1,
+            isSpecificationOnly = false,
+            learnedColumns = new[] { new { header = "名称", targetField = 2 } }
+        }));
+        secondResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var enabledRules = await db.ColumnMappingRules
+            .Where(rule => rule.CustomerId == customerId &&
+                           rule.Source == ColumnMappingRuleSource.Learned &&
+                           rule.Pattern == "名称" &&
+                           rule.Enabled)
+            .ToListAsync();
+
+        enabledRules.Should().ContainSingle("同一客户同一表头被更正到其他字段后，旧字段的学习规则必须失效，否则两条规则打平、更正永远不生效")
+            .Which.TargetField.Should().Be(ColumnMappingTargetField.Specification);
+    }
+
+    [Fact]
     public async Task Confirm_WhenTwoCustomersConfirmSameHeader_ShouldPromoteGlobalLearnedRule()
     {
         var firstCustomerId = await CreateCustomerAsync("确认学习-客户B");

@@ -268,6 +268,14 @@ public sealed partial class DocumentImportAppService
                 await _unitOfWork.AcceptanceSpecs.AddRangeAsync(
                     executionContext.SpecsToInsert,
                     cancellationToken);
+                foreach (var insertedSpec in executionContext.SpecsToInsert)
+                {
+                    await _contentVersionCoordinator.CreateInitialSnapshotAsync(
+                        insertedSpec,
+                        "document-import",
+                        executionContext.UserId,
+                        cancellationToken: cancellationToken);
+                }
             }
 
             result.SuccessCount = executionContext.SpecsToInsert.Count + executionContext.OverwriteCount;

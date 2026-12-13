@@ -945,9 +945,8 @@ public sealed class SmartConfigurationAppService : ISmartConfigurationAppService
             },
             validatedRegions,
             headerKeywordMatcher);
-        validatedRegions = DowngradeConfirmedCoverageIssues(
-            validatedRegions,
-            recognizedTable.Decision);
+        // UncoveredBusinessRows 保持 Error：旧模板的数据结束行是确认当时那份文件的闭区间，
+        // 新文件行数变多时若降级为警告并沿用 AutoApply，会静默漏掉结束行之后的业务行。
 
         // 旧模板只保存了第一块时，后续新区域可能连列位置也发生变化。此时用旧列
         // 审计业务行会看不到数据，因此额外寻找未覆盖的完整表头和其后的健康数据。
@@ -1016,35 +1015,6 @@ public sealed class SmartConfigurationAppService : ISmartConfigurationAppService
             Regions = validatedRegions,
             Decision = validatedRegions.Any(HasErrorIssue) ? "NeedConfirm" : recognizedTable.Decision
         };
-    }
-
-    private static List<SmartConfigurationRecognizedRegion> DowngradeConfirmedCoverageIssues(
-        IReadOnlyList<SmartConfigurationRecognizedRegion> regions,
-        string confirmedDecision)
-    {
-        return regions.Select(region =>
-        {
-            var issues = region.Issues.Select(issue =>
-                string.Equals(issue.Code, "UncoveredBusinessRows", StringComparison.Ordinal)
-                    ? new SmartConfigurationRecognitionIssue
-                    {
-                        Code = issue.Code,
-                        Severity = "Warning",
-                        Field = issue.Field,
-                        Message = issue.Message
-                    }
-                    : issue).ToList();
-            return region with
-            {
-                Issues = issues,
-                Decision = issues.Any(issue => string.Equals(
-                    issue.Severity,
-                    "Error",
-                    StringComparison.OrdinalIgnoreCase))
-                    ? "NeedConfirm"
-                    : confirmedDecision
-            };
-        }).ToList();
     }
 
     private static bool MappedHeadersMatch(
