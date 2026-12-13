@@ -16,3 +16,16 @@ for (const view of ["customers", "processes", "machine-models"]) {
     assert.match(source, /:loading="submitting"/);
   });
 }
+
+test("规格分组存在性比较应对 null/undefined 归一化", () => {
+  const source = readProjectFile("web/src/views/base-data/specs/index.vue");
+
+  assert.match(
+    source,
+    /\(g\.machineModelId \?\? null\) === \(sg\.machineModelId \?\? null\)/
+  );
+  assert.match(
+    source,
+    /\(g\.processId \?\? null\) === \(sg\.processId \?\? null\)/
+  );
+});

@@ -392,7 +392,10 @@ export function useSmartFillExecution({
 
     const decisionCandidates = (
       batchPreviewTabsRef.value?.getAllBackfillCandidates() ?? []
-    ).filter(item => !backfilledRowKeys.has(buildBackfillRowKey(item)));
+    ).filter(
+      (item: SmartFillBackfillCandidate) =>
+        !backfilledRowKeys.has(buildBackfillRowKey(item))
+    );
     if (decisionCandidates.length > 0) {
       openBackfillDialog(executeRequest, decisionCandidates);
       return;

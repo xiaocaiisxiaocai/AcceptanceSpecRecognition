@@ -151,7 +151,7 @@ test("回写资料库成功但填充失败后重试，不应再次对已回写�
   assert.match(source, /backfilledRowKeys\.add\(buildBackfillRowKey\(item\)\)/);
   assert.match(
     source,
-    /getAllBackfillCandidates\(\) \?\? \[\]\s*\)\.filter\(item => !backfilledRowKeys\.has\(buildBackfillRowKey\(item\)\)\)/
+    /getAllBackfillCandidates\(\) \?\? \[\]\s*\)\.filter\([\s\S]*?!backfilledRowKeys\.has\(buildBackfillRowKey\(item\)\)/
   );
   assert.match(
     source,
