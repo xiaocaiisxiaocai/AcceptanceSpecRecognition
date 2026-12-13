@@ -38,6 +38,9 @@ public sealed class SmartConfigurationAppService : ISmartConfigurationAppService
 {
     public const string AiAssistMeterName = "AcceptanceSpecSystem.SmartConfigurationAiAssist";
     private const int MaxConfirmedHeaderCount = 512;
+
+    /// <summary>单次确认允许提交的数据区域数量上限，防止每个区域都触发整份文档快照拷贝造成资源耗尽。</summary>
+    internal const int MaxConfirmRegionCount = 50;
     private static readonly ConcurrentDictionary<int, SemaphoreSlim> CustomerConfirmLocks = new();
     private static readonly Meter AiAssistMeter = new(AiAssistMeterName);
     private static readonly Counter<long> AiAssistResults =
@@ -2742,6 +2745,11 @@ public sealed class SmartConfigurationAppService : ISmartConfigurationAppService
         if (regions.Count == 0)
         {
             throw new ApplicationServiceException(400, "至少需要一个数据区域");
+        }
+
+        if (regions.Count > MaxConfirmRegionCount)
+        {
+            throw new ApplicationServiceException(400, $"数据区域数量不能超过 {MaxConfirmRegionCount} 个");
         }
 
         if (regions.Select(region => region.RegionIndex).Distinct().Count() != regions.Count)

@@ -148,6 +148,14 @@ public sealed class ImportDuplicateDetectionSession
     private readonly ILogger _logger;
     private readonly Dictionary<string, float[]> _queryEmbeddingCache = new(StringComparer.Ordinal);
 
+    /// <summary>单次导入会话内 LLM 疑似重复复核的调用上限，超出后剩余行仅按 Embedding 结果转人工确认。</summary>
+    internal const int MaxLlmReviewCallsPerSession = 300;
+
+    /// <summary>单次 LLM 复核的超时时间，超时视为该候选未通过，避免卡死导入并长期占用操作锁。</summary>
+    internal static readonly TimeSpan LlmReviewTimeout = TimeSpan.FromSeconds(30);
+
+    private int _llmReviewCallCount;
+
     internal ImportDuplicateDetectionSession(
         ImportDuplicateCheckOptions options,
         List<ImportDuplicateDetectionService.CandidateState> candidates,
@@ -234,24 +242,49 @@ public sealed class ImportDuplicateDetectionSession
         ImportSemanticDuplicateMatch? bestPassingMatch = null;
         foreach (var item in recalled)
         {
-            var review = await _llmReviewService.ReviewAsync(
-                new LlmReviewRequest
+            if (_llmReviewCallCount >= MaxLlmReviewCallsPerSession)
+            {
+                // 预算耗尽：不再调用 LLM，以 Embedding 召回结果转人工确认（不标记为高置信，避免自动当作重复）。
+                _logger.LogWarning("导入疑似重复 LLM 复核已达单次导入上限 {Limit}，剩余行转人工确认", MaxLlmReviewCallsPerSession);
+                return bestPassingMatch ?? new ImportSemanticDuplicateMatch
                 {
-                    SourceProject = project,
-                    SourceSpecification = specification,
-                    BestMatchProject = item.Candidate.Spec.Project,
-                    BestMatchSpecification = item.Candidate.Spec.Specification,
-                    BestMatchAcceptance = item.Candidate.Spec.Acceptance,
-                    BestMatchRemark = item.Candidate.Spec.Remark,
-                    BaseScore = item.Score * 100,
-                    ScoreDetails = new Dictionary<string, double>
+                    ExistingSpec = recalled[0].Candidate.Spec,
+                    EmbeddingScore = recalled[0].Score,
+                    FinalScore = recalled[0].Score,
+                    IsHighConfidence = false
+                };
+            }
+
+            _llmReviewCallCount++;
+            using var reviewTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            reviewTimeout.CancelAfter(LlmReviewTimeout);
+            LlmReviewResult? review;
+            try
+            {
+                review = await _llmReviewService.ReviewAsync(
+                    new LlmReviewRequest
                     {
-                        ["Embedding"] = item.Score * 100
+                        SourceProject = project,
+                        SourceSpecification = specification,
+                        BestMatchProject = item.Candidate.Spec.Project,
+                        BestMatchSpecification = item.Candidate.Spec.Specification,
+                        BestMatchAcceptance = item.Candidate.Spec.Acceptance,
+                        BestMatchRemark = item.Candidate.Spec.Remark,
+                        BaseScore = item.Score * 100,
+                        ScoreDetails = new Dictionary<string, double>
+                        {
+                            ["Embedding"] = item.Score * 100
+                        },
+                        LlmServiceId = _options.LlmServiceId,
+                        ReviewScene = LlmReviewScene.ImportDuplicateReview
                     },
-                    LlmServiceId = _options.LlmServiceId,
-                    ReviewScene = LlmReviewScene.ImportDuplicateReview
-                },
-                cancellationToken);
+                    reviewTimeout.Token);
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                _logger.LogWarning("导入疑似重复 LLM 复核超过 {Timeout} 秒，跳过该候选", LlmReviewTimeout.TotalSeconds);
+                continue;
+            }
 
             if (review == null)
             {

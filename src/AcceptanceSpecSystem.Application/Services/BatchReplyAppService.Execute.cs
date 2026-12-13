@@ -154,6 +154,11 @@ public sealed partial class BatchReplyAppService
             throw Failure(400, "请至少选择一个目标文件");
         }
 
+        if (request.Targets.GroupBy(target => target.TargetId, StringComparer.Ordinal).Any(group => group.Count() > 1))
+        {
+            throw Failure(400, "请求中存在重复的目标文件");
+        }
+
         var session = GetSourceSessionForMatching(owner, request.SessionId);
         var sourceFile = CreateTemporaryWordFile(session.SourceFileName, session.SourceFileType, session.SourceFileRelativePath);
         var normalizedSourceConfigs = NormalizeTableConfigs(request.SourceTables);
