@@ -169,6 +169,8 @@ async function loadPreview(forceRefresh = false) {
     const cached = previewDataCache.get(cacheKey);
     if (cached) {
       tableData.value = cached;
+      // 命中缓存时，之前仍在进行的请求回包后会因版本过期直接返回，必须在此复位 loading，否则一直转圈。
+      loading.value = false;
       emit("loaded", cached);
       return;
     }

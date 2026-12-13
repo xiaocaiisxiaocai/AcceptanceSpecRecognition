@@ -73,9 +73,10 @@ const loadGroups = async () => {
         const sg = selectedGroup.value;
         const exists = groups.value.some(
           g =>
-            g.customerId === sg.customerId &&
-            g.machineModelId === sg.machineModelId &&
-            g.processId === sg.processId
+            // 机型/制程可为空：后端返回 null，树节点用 undefined，必须归一化后再比较。
+            (g.customerId ?? null) === (sg.customerId ?? null) &&
+            (g.machineModelId ?? null) === (sg.machineModelId ?? null) &&
+            (g.processId ?? null) === (sg.processId ?? null)
         );
         if (!exists) {
           selectedGroup.value = null;
