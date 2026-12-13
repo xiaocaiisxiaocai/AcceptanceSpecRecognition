@@ -24,6 +24,7 @@ public class BatchReplyController : MatchingApiControllerBase
     }
 
     [HttpPost("source/upload")]
+    [RequestSizeLimit(BatchReplyUploadLimits.MultipartBodyLengthLimitBytes)]
     [AuditOperation("upload-source", "batch-reply")]
     [EnableRateLimiting("upload")]
     [ProducesResponseType(typeof(ApiResponse<BatchReplySourceUploadResponse>), StatusCodes.Status200OK)]
@@ -52,6 +53,7 @@ public class BatchReplyController : MatchingApiControllerBase
     }
 
     [HttpPost("targets/upload")]
+    [RequestSizeLimit(BatchReplyUploadLimits.MultipartBodyLengthLimitBytes)]
     [AuditOperation("upload", "batch-reply")]
     [EnableRateLimiting("upload")]
     [ProducesResponseType(typeof(ApiResponse<BatchReplyTargetUploadResponse>), StatusCodes.Status200OK)]
@@ -211,6 +213,7 @@ public class BatchReplyController : MatchingApiControllerBase
     }
 
     [HttpPost("preview")]
+    [RequestSizeLimit(BatchReplyUploadLimits.MultipartBodyLengthLimitBytes)]
     [EnableRateLimiting("ai-heavy")]
     [ProducesResponseType(typeof(ApiResponse<BatchReplyPreviewResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<BatchReplyPreviewResponse>), StatusCodes.Status400BadRequest)]

@@ -209,6 +209,6 @@ export const downloadSmartFillArchive = (id: number) => {
   return http.request<Blob>(
     "get",
     `${baseUrl}/smart-fill-archives/${id}/download`,
-    { responseType: "blob" }
+    { responseType: "blob", timeout: 300000 }
   );
 };

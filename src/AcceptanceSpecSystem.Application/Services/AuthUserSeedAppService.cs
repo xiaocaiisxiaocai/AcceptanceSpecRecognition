@@ -780,10 +780,15 @@ public static class AuthUserSeedAppService
         await dbContext.SaveChangesAsync();
     }
 
+    /// <summary>
+    /// 仅在账号尚无任何角色关联时补种子角色。
+    /// 一个用户只允许一条角色记录（UserId 唯一索引）；管理员改过种子账号的角色后，
+    /// 启动时不能再插入第二条，也不应把管理员的调整改回去。
+    /// </summary>
     private static async Task EnsureUserRoleAsync(AppDbContext dbContext, int userId, int roleId, DateTime now)
     {
-        var exists = await dbContext.AuthUserRoles.AnyAsync(x => x.UserId == userId && x.RoleId == roleId);
-        if (exists)
+        var hasAnyRole = await dbContext.AuthUserRoles.AnyAsync(x => x.UserId == userId);
+        if (hasAnyRole)
             return;
 
         await dbContext.AuthUserRoles.AddAsync(new AuthUserRole

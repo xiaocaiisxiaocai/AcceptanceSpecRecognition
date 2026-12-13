@@ -35,6 +35,18 @@ public sealed class ProductionDeploymentDocumentationTests
     }
 
     [Fact]
+    public void ApiProject_ShouldPublishNavigationManifestRequiredByStartupSeed()
+    {
+        // 启动时权限种子必须读取 shared/navigation/navigation-manifest.json；
+        // IIS 发布没有 Dockerfile 里的单独 COPY，清单必须随 dotnet publish 一起输出。
+        var csproj = ReadFile("src/AcceptanceSpecSystem.Api/AcceptanceSpecSystem.Api.csproj");
+
+        csproj.Should().Contain("shared\\navigation\\navigation-manifest.json");
+        csproj.Should().Contain("CopyToPublishDirectory=\"PreserveNewest\"");
+        csproj.Should().Contain("CopyToOutputDirectory=\"PreserveNewest\"");
+    }
+
+    [Fact]
     public void Program_ShouldOnlyEnableSwaggerInDevelopment()
     {
         var program = ReadFile("src/AcceptanceSpecSystem.Api/Program.cs")

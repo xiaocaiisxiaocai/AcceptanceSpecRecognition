@@ -110,6 +110,7 @@ public class ExceptionHandlingMiddleware
                 ApiHttpStatusMapper.ResolveMessage(appEx.Code, appEx.Message)),
             WordFileReferenceUnavailableException => (409, "源文件状态已变化，请刷新后重试"),
             ArgumentException => (500, ApiHttpStatusMapper.InternalServerErrorMessage),
+            BadHttpRequestException badRequest => ResolveBadHttpRequest(badRequest),
             KeyNotFoundException => (404, "请求的资源不存在"),
             UnauthorizedAccessException => (401, "未授权访问"),
             InvalidOperationException => (500, ApiHttpStatusMapper.InternalServerErrorMessage),
@@ -120,6 +121,20 @@ public class ExceptionHandlingMiddleware
 
         var apiResponse = ApiResponse.Error(code, message, ResolveTraceId(context));
         await response.WriteAsync(JsonSerializer.Serialize(apiResponse, JsonOptions));
+    }
+
+    /// <summary>
+    /// 服务器入口在业务代码之前就拒绝的请求（请求体超限、格式错误等）自带 4xx 状态码，
+    /// 按原状态返回，避免被当成未知异常报 500。
+    /// </summary>
+    private static (int Code, string Message) ResolveBadHttpRequest(BadHttpRequestException exception)
+    {
+        return exception.StatusCode switch
+        {
+            StatusCodes.Status413PayloadTooLarge => (413, "上传内容超过服务器允许的大小，请减小文件后重试"),
+            StatusCodes.Status408RequestTimeout => (400, "请求在传输过程中超时，请检查网络后重试"),
+            _ => (400, "请求格式不正确")
+        };
     }
 
     private static string? ResolveTraceId(HttpContext context)

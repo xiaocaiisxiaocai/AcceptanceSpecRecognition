@@ -63,6 +63,10 @@ export interface FileComparePreviewResponse {
 
 const baseUrl = "/api/file-compare";
 
+// 全局默认超时仅 10 秒；上传、对比预览与导出需要更长时间。
+const uploadRequestTimeout = 120000;
+const compareRequestTimeout = 300000;
+
 export const uploadCompareFiles = (
   fileA: File,
   fileB: File,
@@ -79,6 +83,7 @@ export const uploadCompareFiles = (
       headers: {
         "Content-Type": "multipart/form-data"
       },
+      timeout: uploadRequestTimeout,
       signal: options?.signal
     }
   );
@@ -93,6 +98,7 @@ export const previewCompare = (
     `${baseUrl}/preview`,
     {
       data,
+      timeout: compareRequestTimeout,
       signal: options?.signal
     }
   );
@@ -101,6 +107,7 @@ export const previewCompare = (
 export const downloadCompare = (data: FileComparePreviewRequest) => {
   return http.request<Blob>("post", `${baseUrl}/download`, {
     data,
-    responseType: "blob"
+    responseType: "blob",
+    timeout: compareRequestTimeout
   });
 };
