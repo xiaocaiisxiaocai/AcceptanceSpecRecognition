@@ -196,13 +196,18 @@ const handleBatchDelete = async () => {
   }
 };
 
+/** 提交中标志：防止慢网络下双击“确定”重复创建。 */
+const submitting = ref(false);
+
 // 提交表单
 const handleSubmit = async () => {
   if (!canSubmit.value) {
     ElMessage.error("权限不足，无法提交当前操作");
     return;
   }
+  if (submitting.value) return;
   if (!(await validateForm(formRef.value))) return;
+  submitting.value = true;
   try {
     const res = isEdit.value
       ? await updateCustomer(formData.id, { name: formData.name })
@@ -216,6 +221,8 @@ const handleSubmit = async () => {
     }
   } catch (error) {
     ElMessage.error(getRequestErrorMessage(error, "操作失败"));
+  } finally {
+    submitting.value = false;
   }
 };
 
@@ -354,7 +361,12 @@ onMounted(() => {
       </el-form>
       <template #footer>
         <el-button @click="dialogVisible = false">取消</el-button>
-        <el-button v-if="canSubmit" type="primary" @click="handleSubmit">
+        <el-button
+          v-if="canSubmit"
+          type="primary"
+          :loading="submitting"
+          @click="handleSubmit"
+        >
           确定
         </el-button>
       </template>

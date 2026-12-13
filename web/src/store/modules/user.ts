@@ -30,15 +30,14 @@ import {
   publishAuthSessionEvent
 } from "@/utils/auth-session-events";
 import { isRefreshSessionInvalidError } from "@/utils/auth-refresh-error";
+import { withCrossTabLock } from "@/utils/cross-tab-lock";
 
 let sessionEventsInitialized = false;
 let refreshPromise: Promise<RefreshTokenResult> | undefined;
 
-async function withCrossTabRefreshLock<T>(operation: () => Promise<T>) {
-  if (typeof navigator !== "undefined" && navigator.locks) {
-    return navigator.locks.request("acceptance-spec-refresh-token", operation);
-  }
-  return operation();
+function withCrossTabRefreshLock<T>(operation: () => Promise<T>) {
+  // HTTP 内网部署没有 navigator.locks，由 withCrossTabLock 退回 localStorage 租约锁。
+  return withCrossTabLock("acceptance-spec-refresh-token", operation);
 }
 
 function findFirstMenuPath(routes: Array<any>): string | null {
