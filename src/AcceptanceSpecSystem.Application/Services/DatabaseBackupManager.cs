@@ -51,6 +51,7 @@ public sealed class DatabaseBackupManager
     public DatabaseBackupOverviewDto UpdateOptions(UpdateDatabaseBackupOptionsRequest request)
     {
         EnsurePersistedOptionsLoaded();
+        ValidateBackupDirectory(request.BackupDirectory);
         lock (_lock)
         {
             var options = NormalizeOptions(new DatabaseBackupOptions
@@ -131,12 +132,12 @@ public sealed class DatabaseBackupManager
                 LastStartedAt = startedAt,
                 LastFinishedAt = DateTime.UtcNow,
                 LastSucceeded = succeeded,
-                LastError = error,
+                LastError = TruncateError(error),
                 LastFileName = result?.FileName,
                 LastFileSizeBytes = result?.FileSizeBytes
             };
             PersistStatus(_status);
-            return new DatabaseBackupRunResult(true, succeeded, error, CloneStatus(_status));
+            return new DatabaseBackupRunResult(true, succeeded, _status.LastError, CloneStatus(_status));
         }
     }
 
@@ -223,6 +224,33 @@ public sealed class DatabaseBackupManager
         db.DatabaseBackupSettings.Add(setting);
         return setting;
     }
+
+    /// <summary>
+    /// 校验备份目录：必须是绝对路径、不得含 ".." 回退段、不得为文件系统根目录，
+    /// 避免被配置为任意位置后由备份保留策略清理无关文件。
+    /// </summary>
+    internal static void ValidateBackupDirectory(string? directory)
+    {
+        if (string.IsNullOrWhiteSpace(directory))
+            return;
+
+        var trimmed = directory.Trim();
+        if (!Path.IsPathRooted(trimmed))
+            throw new ApplicationServiceException(400, "备份目录必须是绝对路径");
+
+        var segments = trimmed.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
+        if (segments.Any(segment => segment == ".."))
+            throw new ApplicationServiceException(400, "备份目录不能包含 .. 路径段");
+
+        var root = Path.GetPathRoot(trimmed);
+        if (segments.Length == 0 ||
+            (root != null && string.Equals(
+                root.TrimEnd('/', '\\'), trimmed.TrimEnd('/', '\\'), StringComparison.OrdinalIgnoreCase)))
+            throw new ApplicationServiceException(400, "备份目录不能是文件系统根目录");
+    }
+
+    private static string? TruncateError(string? error)
+        => error is { Length: > 1000 } ? error[..1000] : error;
 
     private static DatabaseBackupOptions NormalizeOptions(DatabaseBackupOptions options)
     {
