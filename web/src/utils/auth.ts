@@ -123,6 +123,15 @@ export function setToken(data: DataInfo<Date>) {
   };
 }
 
+/**
+ * 仅清除当前标签页的内存访问令牌，不触碰多标签页共享的 localStorage 资料。
+ * 路由守卫判定"当前标签页未登录"时使用，避免误清其他标签页仍有效的缓存资料。
+ */
+export function clearAccessTokenInMemory() {
+  accessToken = "";
+  accessTokenExpires = 0;
+}
+
 /** Clear the in-memory token and non-secret cached profile. */
 export function removeToken() {
   accessToken = "";
