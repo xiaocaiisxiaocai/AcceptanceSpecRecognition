@@ -627,6 +627,88 @@ public class ExcelFillFlowTests : IClassFixture<ApiWebApplicationFactory>
     }
 
     [Fact]
+    public async Task MultiRegionExcel_ManualFillOnEmptySourceRow_ShouldWriteToItsOwnRegionColumn()
+    {
+        var originalXlsx = CreateExcelBytes(
+        [
+            ["项目", "规格", "验收", "", "备注"],
+            ["P1", "S1", "", "", ""],
+            ["", "", "", "", ""],
+            ["细项", "规格", "", "判定", "备注"],
+            ["", "", "", "", ""],
+            ["P2", "S2", "", "", ""]
+        ]);
+        using var content = new MultipartFormDataContent();
+        var fileContent = new ByteArrayContent(originalXlsx);
+        fileContent.Headers.ContentType = new MediaTypeHeaderValue(
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        content.Add(fileContent, "file", "multi-region-manual-empty-row.xlsx");
+        await content.AddDefaultBusinessOrgUnitIdAsync(_client);
+        var upload = await _client.PostAsync("/api/documents/upload", content);
+        var fileId = (await upload.ReadAsAsync<ApiResponse<JsonElement>>()).Data.GetProperty("fileId").GetInt32();
+
+        var customerId = (await (await _client.PostAsync(
+                "/api/customers",
+                ApiClientJson.ToJsonContent(new { name = $"ExcelManualRegion-C-{Guid.NewGuid():N}" })))
+            .ReadAsAsync<ApiResponse<JsonElement>>()).Data.GetProperty("id").GetInt32();
+        var processId = (await (await _client.PostAsync(
+                "/api/processes",
+                ApiClientJson.ToJsonContent(new { name = $"ExcelManualRegion-P-{Guid.NewGuid():N}" })))
+            .ReadAsAsync<ApiResponse<JsonElement>>()).Data.GetProperty("id").GetInt32();
+        var specResponse = await _client.PostAsync("/api/specs", ApiClientJson.ToJsonContent(new
+        {
+            businessOrgUnitId = await TestBusinessOrg.GetDefaultBusinessOrgUnitIdAsync(_client),
+            customerId,
+            processId,
+            project = "P2",
+            specification = "S2",
+            acceptance = "AC-2",
+            remark = ""
+        }));
+        var specId = (await specResponse.ReadAsAsync<ApiResponse<JsonElement>>()).Data.GetProperty("id").GetInt32();
+
+        var regions = new[]
+        {
+            new { regionId = "table-0-region-0", regionIndex = 0, projectColumnIndex = 0, specificationColumnIndex = 1, acceptanceColumnIndex = 2, remarkColumnIndex = (int?)4, headerRowStart = 1, headerRowCount = 1, dataStartRow = 2, dataEndRow = 2 },
+            new { regionId = "table-0-region-1", regionIndex = 1, projectColumnIndex = 0, specificationColumnIndex = 1, acceptanceColumnIndex = 3, remarkColumnIndex = (int?)4, headerRowStart = 4, headerRowCount = 1, dataStartRow = 5, dataEndRow = 6 }
+        };
+        // 区域 2 的空源行(行索引 4)人工填写，同表还有一行需要匹配的数据行(行索引 5)。
+        var execute = await _client.PostAsync("/api/matching/batch-execute", ApiClientJson.ToJsonContent(new
+        {
+            executionRequestId = Guid.NewGuid().ToString("N"),
+            fileId,
+            customerId,
+            processId,
+            config = new { minScoreThreshold = 0.0, highConfidenceThreshold = 0.95, filterEmptySourceRows = true },
+            tables = new[]
+            {
+                new
+                {
+                    tableIndex = 0,
+                    projectColumnIndex = 0,
+                    specificationColumnIndex = 1,
+                    acceptanceColumnIndex = 2,
+                    remarkColumnIndex = 4,
+                    regions,
+                    mappings = new object[]
+                    {
+                        new { rowIndex = 4, manualFill = true, overrideAcceptance = "MANUAL-R2" },
+                        new { rowIndex = 5, specId }
+                    }
+                }
+            }
+        }));
+
+        execute.StatusCode.Should().Be(HttpStatusCode.OK);
+        var after = await _client.GetAsync(
+            $"/api/documents/{fileId}/tables/0/preview?previewRows=500&headerRowIndex=0&headerRowCount=1&dataStartRowIndex=1");
+        var rows = (await after.ReadAsAsync<ApiResponse<JsonElement>>()).Data.GetProperty("rows");
+        var manualRow = rows[3];
+        manualRow[3].GetString().Should().Be("MANUAL-R2", "人工值必须写入所在区域自己的验收列(第 4 列)");
+        manualRow[2].GetString().Should().BeEmpty("不能回落写入表级验收列");
+    }
+
+    [Fact]
     public async Task BatchExecute_ManualFill_ShouldDeriveWriteTargetFromRegionsNotPreviewSnapshot()
     {
         var originalXlsx = CreateExcelBytes(

@@ -73,6 +73,12 @@ public sealed class MatchingTaskAppService : IMatchingTaskAppService
             throw NotFoundFailure("任务不存在或已过期");
         }
 
+        if (taskResult.FileMutationPending)
+        {
+            // 写回尚未提交：此时物理文件可能已被替换但任务未完成，不能渲染或下载。
+            throw Failure(409, "任务仍在处理中，请稍后再下载");
+        }
+
         if (!string.IsNullOrWhiteSpace(taskResult.DownloadArtifactRelativePath))
         {
             try
