@@ -615,7 +615,7 @@ onMounted(initPage);
             v-model="createForm.password"
             type="password"
             show-password
-            placeholder="4到200位"
+            placeholder="8到200位"
           />
         </el-form-item>
         <el-form-item label="角色" prop="roleCode">
@@ -743,7 +743,7 @@ onMounted(initPage);
             v-model="resetPasswordForm.newPassword"
             type="password"
             show-password
-            placeholder="4到200位"
+            placeholder="8到200位"
           />
         </el-form-item>
         <el-form-item label="确认密码" prop="confirmPassword">
