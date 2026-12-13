@@ -48,7 +48,7 @@ public partial class LlmMatchingAssistService
         {
             Verdict = verdict,
             ReasonType = reasonType,
-            Confidence = Math.Clamp(confidence, 0, 1),
+            Confidence = NormalizeConfidence(confidence),
             Reason = TryGetString(doc.RootElement, "reason")
         };
         return true;
@@ -73,7 +73,7 @@ public partial class LlmMatchingAssistService
         result = new LlmCandidateRerankResult
         {
             SelectedSpecId = selectedSpecId,
-            Confidence = Math.Clamp(confidence, 0, 1),
+            Confidence = NormalizeConfidence(confidence),
             Reason = TryGetString(doc.RootElement, "reason")
         };
         return true;
@@ -117,8 +117,8 @@ public partial class LlmMatchingAssistService
                 RemarkColumnIndex = TryGetNullableInt32(item, "remarkColumnIndex"),
                 IsSpecificationOnly = TryGetBool(item, "isSpecificationOnly", out var isSpecificationOnly) && isSpecificationOnly,
                 Confidence = TryGetDouble(item, "confidence", out var tableConfidence)
-                    ? Math.Clamp(tableConfidence, 0, 1)
-                    : Math.Clamp(confidence, 0, 1),
+                    ? NormalizeConfidence(tableConfidence)
+                    : NormalizeConfidence(confidence),
                 Source = DocumentStructureCandidateSource.Llm
             });
         }
@@ -126,7 +126,7 @@ public partial class LlmMatchingAssistService
         result = new LlmDocumentStructureAdjudicationResult
         {
             Tables = tables,
-            Confidence = Math.Clamp(confidence, 0, 1),
+            Confidence = NormalizeConfidence(confidence),
             Decision = TryGetString(doc.RootElement, "decision") ?? "needConfirm",
             Reason = TryGetString(doc.RootElement, "reason") ?? string.Empty
         };
@@ -163,7 +163,7 @@ public partial class LlmMatchingAssistService
                 Header = TryGetString(item, "header") ?? string.Empty,
                 TargetField = targetField,
                 Confidence = TryGetDouble(item, "confidence", out var confidence)
-                    ? Math.Clamp(confidence, 0, 1)
+                    ? NormalizeConfidence(confidence)
                     : 0,
                 Reason = TryGetString(item, "reason") ?? string.Empty,
                 Source = "SemanticRecall"

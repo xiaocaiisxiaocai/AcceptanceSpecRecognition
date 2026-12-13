@@ -129,6 +129,21 @@ public partial class LlmMatchingAssistService
         return sanitized.Trim();
     }
 
+    /// <summary>
+    /// 规整 LLM 返回的置信度：模型常把 85 / 0.85 混用。10 到 100 之间视为百分数（1~10 之间如 1.4 只是略微越界，仍按 1 处理）；
+    /// 非有限值按 0 处理；最终限制在 [0, 1]，避免“85”被钳成 1.0 而绕过置信度门槛。
+    /// </summary>
+    internal static double NormalizeConfidence(double value)
+    {
+        if (double.IsNaN(value) || double.IsInfinity(value))
+            return 0;
+
+        if (value >= 10 && value <= 100)
+            value /= 100;
+
+        return Math.Clamp(value, 0, 1);
+    }
+
     private static bool TryGetDouble(JsonElement element, string name, out double value)
     {
         value = 0;
@@ -138,7 +153,7 @@ public partial class LlmMatchingAssistService
         if (prop.ValueKind == JsonValueKind.Number && prop.TryGetDouble(out value))
             return true;
 
-        if (prop.ValueKind == JsonValueKind.String && double.TryParse(prop.GetString(), out value))
+        if (prop.ValueKind == JsonValueKind.String && double.TryParse(prop.GetString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out value))
             return true;
 
         return false;

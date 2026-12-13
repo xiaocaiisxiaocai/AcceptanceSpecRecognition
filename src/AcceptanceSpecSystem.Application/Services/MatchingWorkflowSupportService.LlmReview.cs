@@ -122,7 +122,12 @@ public sealed partial class MatchingWorkflowSupportService
             if (reviewService.TryParseReviewResult(buffer.ToString(), out var result))
             {
                 var normalizedScore = NormalizeLlmReviewScore(result.Score);
-                var passed = normalizedScore >= MatchingThresholds.LlmReviewPassScore;
+                // 服务端重算的匹配若带硬冲突（数值/单位/比较符/温度/方向），LLM 复核分再高也不能放行：
+                // 主匹配流程对硬冲突一律人工，流式复核不能成为绕过这道闸门的后门。
+                var hasHardConflict = authoritativeBestMatch?.Issues.Any(issue =>
+                    string.Equals(issue.Severity, "hard_conflict", StringComparison.Ordinal)) == true;
+                var passed = !hasHardConflict &&
+                    normalizedScore >= MatchingThresholds.LlmReviewPassScore;
                 var reviewApprovalToken = passed
                     ? _approvalTokenService.IssueToken(
                         scope.UserId,

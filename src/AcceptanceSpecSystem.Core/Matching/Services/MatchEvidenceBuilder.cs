@@ -61,6 +61,7 @@ public sealed class MatchEvidenceBuilder : IMatchEvidenceBuilder
             return;
 
         var remainingCandidates = new List<string>(candidateIdentifiers);
+        var unmatchedSourceIdentifiers = new List<string>();
         foreach (var sourceIdentifier in sourceIdentifiers)
         {
             var exactIndex = remainingCandidates.FindIndex(candidateIdentifier =>
@@ -82,7 +83,10 @@ public sealed class MatchEvidenceBuilder : IMatchEvidenceBuilder
             var familyIndex = remainingCandidates.FindIndex(candidateIdentifier =>
                 BelongsToSameIdentifierFamily(sourceIdentifier, candidateIdentifier));
             if (familyIndex < 0)
+            {
+                unmatchedSourceIdentifiers.Add(sourceIdentifier);
                 continue;
+            }
 
             var conflictingCandidate = remainingCandidates[familyIndex];
             remainingCandidates.RemoveAt(familyIndex);
@@ -106,23 +110,28 @@ public sealed class MatchEvidenceBuilder : IMatchEvidenceBuilder
             });
         }
 
-        if (evidence.Identifiers.Count == 0 && sourceIdentifiers.Count == 1 && candidateIdentifiers.Count == 1)
+        // 源项与候选各自还有未配对的型号：多型号场景下“一个相同、另一个不同”同样是型号冲突，
+        // 不能因为已有一个型号一致就放过（否则会把错误物料自动填入）。
+        var pairCount = Math.Min(unmatchedSourceIdentifiers.Count, remainingCandidates.Count);
+        for (var index = 0; index < pairCount; index++)
         {
+            var sourceIdentifier = unmatchedSourceIdentifiers[index];
+            var candidateIdentifier = remainingCandidates[index];
             evidence.Identifiers.Add(new IdentifierEvidence
             {
-                SourceValue = sourceIdentifiers[0],
-                CandidateValue = candidateIdentifiers[0],
+                SourceValue = sourceIdentifier,
+                CandidateValue = candidateIdentifier,
                 Relation = EvidenceRelation.Conflict
             });
-            evidence.Conflicts.Add($"型号冲突：{sourceIdentifiers[0]} vs {candidateIdentifiers[0]}");
+            evidence.Conflicts.Add($"型号冲突：{sourceIdentifier} vs {candidateIdentifier}");
             evidence.Issues.Add(new MatchIssue
             {
                 Code = "identifier_conflict",
                 Severity = "high",
                 FieldName = "型号",
-                SourceValue = sourceIdentifiers[0],
-                CandidateValue = candidateIdentifiers[0],
-                Message = BuildIdentifierConflictMessage(sourceIdentifiers[0], candidateIdentifiers[0]),
+                SourceValue = sourceIdentifier,
+                CandidateValue = candidateIdentifier,
+                Message = BuildIdentifierConflictMessage(sourceIdentifier, candidateIdentifier),
                 SuggestedAction = "请人工确认型号/料号，避免使用错误物料"
             });
         }
