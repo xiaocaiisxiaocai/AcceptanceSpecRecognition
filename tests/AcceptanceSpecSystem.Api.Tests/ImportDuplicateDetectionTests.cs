@@ -604,7 +604,9 @@ public class ImportDuplicateDetectionTests : IClassFixture<ApiWebApplicationFact
         confirmJson.Code.Should().Be(0);
         confirmJson.Data.GetProperty("requiresConfirmation").GetBoolean().Should().BeFalse();
         confirmJson.Data.GetProperty("pendingCount").GetInt32().Should().Be(0);
-        confirmJson.Data.GetProperty("successCount").GetInt32().Should().Be(2);
+        // 两行命中同一条既有记录：只有第一行覆盖，第二行被跳过并计入跳过数，不再静默互相覆盖。
+        confirmJson.Data.GetProperty("successCount").GetInt32().Should().Be(1);
+        confirmJson.Data.GetProperty("skippedCount").GetInt32().Should().Be(1);
     }
 
     [Fact]
