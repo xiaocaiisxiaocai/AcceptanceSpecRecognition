@@ -92,9 +92,12 @@ export function useSmartFillLlmStream({
   ) => {
     if (event === "stream.complete") {
       const complete = data as MatchLlmStreamCompleteEventData;
-      const completedRowKeys = complete.completedRowKeys?.length
-        ? complete.completedRowKeys
-        : [...activeLlmStreamPendingRowKeys.value];
+      // 用 Set 做成员判断，避免大批量行时 includes 带来的 O(n²)。
+      const completedRowKeys = new Set(
+        complete.completedRowKeys?.length
+          ? complete.completedRowKeys
+          : [...activeLlmStreamPendingRowKeys.value]
+      );
 
       batchPreviewResults.value.forEach(tableResult => {
         tableResult.items.forEach(item => {
@@ -102,7 +105,7 @@ export function useSmartFillLlmStream({
             tableResult.tableIndex,
             item.rowIndex
           );
-          if (!completedRowKeys.includes(rowKey)) {
+          if (!completedRowKeys.has(rowKey)) {
             return;
           }
 
