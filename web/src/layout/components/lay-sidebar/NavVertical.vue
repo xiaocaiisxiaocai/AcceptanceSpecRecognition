@@ -74,17 +74,19 @@ watch(
   }
 );
 
+const handleLogoChange = (key: boolean) => {
+  showLogo.value = key;
+};
+
 onMounted(() => {
   getSubMenuData();
 
-  emitter.on("logoChange", key => {
-    showLogo.value = key;
-  });
+  emitter.on("logoChange", handleLogoChange);
 });
 
 onBeforeUnmount(() => {
   // 解绑`logoChange`公共事件，防止多次触发
-  emitter.off("logoChange");
+  emitter.off("logoChange", handleLogoChange);
 });
 </script>
 

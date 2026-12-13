@@ -186,6 +186,10 @@ export function useSmartFillUploadedTables({
         requestVersion !== tableLoadVersion ||
         uploadedFile.value?.fileId !== file.fileId
       ) {
+        // 加载期间文件被移除/替换：当前请求仍是最新版本时必须复位 loading，否则一直转圈。
+        if (requestVersion === tableLoadVersion) {
+          loadingUploadedFileTables.value = false;
+        }
         return false;
       }
     } catch (error) {

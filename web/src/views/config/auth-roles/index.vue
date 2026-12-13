@@ -286,8 +286,8 @@ const handleCreate = async () => {
     } else {
       ElMessage.error(res.message || "创建角色失败");
     }
-  } catch {
-    ElMessage.error("创建角色失败");
+  } catch (error) {
+    ElMessage.error(getRequestErrorMessage(error, "创建角色失败"));
   } finally {
     submitLoading.value = false;
   }
@@ -326,8 +326,8 @@ const handleUpdate = async () => {
     } else {
       ElMessage.error(res.message || "更新角色失败");
     }
-  } catch {
-    ElMessage.error("更新角色失败");
+  } catch (error) {
+    ElMessage.error(getRequestErrorMessage(error, "更新角色失败"));
   } finally {
     submitLoading.value = false;
   }

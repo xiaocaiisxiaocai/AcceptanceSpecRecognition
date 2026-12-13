@@ -320,8 +320,8 @@ const handleCreate = async () => {
     } else {
       ElMessage.error(res.message || "创建用户失败");
     }
-  } catch {
-    ElMessage.error("创建用户失败");
+  } catch (error) {
+    ElMessage.error(getRequestErrorMessage(error, "创建用户失败"));
   }
 };
 
@@ -347,8 +347,8 @@ const handleUpdate = async () => {
     } else {
       ElMessage.error(res.message || "更新用户失败");
     }
-  } catch {
-    ElMessage.error("更新用户失败");
+  } catch (error) {
+    ElMessage.error(getRequestErrorMessage(error, "更新用户失败"));
   }
 };
 
@@ -375,8 +375,8 @@ const handleResetPassword = async () => {
     } else {
       ElMessage.error(res.message || "重置密码失败");
     }
-  } catch {
-    ElMessage.error("重置密码失败");
+  } catch (error) {
+    ElMessage.error(getRequestErrorMessage(error, "重置密码失败"));
   }
 };
 
@@ -416,8 +416,8 @@ const handleToggleStatus = async (row: SystemUser, value: boolean) => {
       ElMessage.error(res.message || "状态更新失败");
       row.isActive = !value;
     }
-  } catch {
-    ElMessage.error("状态更新失败");
+  } catch (error) {
+    ElMessage.error(getRequestErrorMessage(error, "状态更新失败"));
     row.isActive = !value;
   } finally {
     updatingStatusIds.value = updatingStatusIds.value.filter(

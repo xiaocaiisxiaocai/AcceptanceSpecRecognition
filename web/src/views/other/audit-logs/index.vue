@@ -166,7 +166,11 @@ const copyDetails = async () => {
   }
 };
 
+/** 请求版本：快速翻页/搜索时，较慢的旧响应不得覆盖新查询结果。 */
+let latestLoadRequestId = 0;
+
 const loadData = async () => {
+  const requestId = ++latestLoadRequestId;
   loading.value = true;
   try {
     const [from, to] = queryRange.value ?? [];
@@ -182,6 +186,7 @@ const loadData = async () => {
       to: toApiUtcDateTime(to)
     });
 
+    if (requestId !== latestLoadRequestId) return;
     if (res.code === 0) {
       tableData.value = res.data.items;
       total.value = res.data.total;
@@ -189,9 +194,10 @@ const loadData = async () => {
       ElMessage.error(res.message);
     }
   } catch {
+    if (requestId !== latestLoadRequestId) return;
     ElMessage.error("加载审计日志失败");
   } finally {
-    loading.value = false;
+    if (requestId === latestLoadRequestId) loading.value = false;
   }
 };
 

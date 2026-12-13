@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { mapWithConcurrency } from "@/utils/serial-queue";
 import { computed, ref, watch } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import {
@@ -14,6 +15,7 @@ import { formatApiUtcDateTime } from "@/utils/date-time";
 import { getRequestErrorMessage } from "@/utils/error-message";
 import { isMessageBoxCancel } from "@/utils/message-box";
 
+const DETAIL_REQUEST_CONCURRENCY = 4;
 const props = defineProps<{
   modelValue: boolean;
   spec: AcceptanceSpec | null;
@@ -97,10 +99,12 @@ const loadHistory = async () => {
       versionNumbers.push(version);
     }
 
-    const detailResponses = await Promise.all(
-      versionNumbers.map(version =>
-        getSpecContentVersion(props.spec!.id, version)
-      )
+    // 历史版本可能有数百个：限制并发，避免瞬时发出大量详情请求。
+    const specId = props.spec.id;
+    const detailResponses = await mapWithConcurrency(
+      versionNumbers,
+      DETAIL_REQUEST_CONCURRENCY,
+      version => getSpecContentVersion(specId, version)
     );
     if (activeRequestId !== requestId) return;
     const failedResponse = detailResponses.find(

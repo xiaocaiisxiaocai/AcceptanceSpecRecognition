@@ -100,7 +100,7 @@ const handleSubmit = async () => {
           v-model="form.apiKey"
           type="password"
           show-password
-          placeholder="可查看/修改（编辑时）"
+          placeholder="新建时填写；编辑时留空表示不修改已配置的 Key"
         />
       </el-form-item>
       <el-form-item
