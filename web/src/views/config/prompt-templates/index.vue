@@ -148,8 +148,8 @@ const handlePreview = async () => {
     } else {
       ElMessage.error(res.message);
     }
-  } catch {
-    ElMessage.error("预览失败");
+  } catch (error) {
+    ElMessage.error(getRequestErrorMessage(error, "预览失败"));
   } finally {
     previewLoading.value = false;
   }
@@ -180,8 +180,8 @@ const handleSubmit = async () => {
     } else {
       ElMessage.error(res.message);
     }
-  } catch {
-    ElMessage.error("保存失败");
+  } catch (error) {
+    ElMessage.error(getRequestErrorMessage(error, "保存失败"));
   }
 };
 

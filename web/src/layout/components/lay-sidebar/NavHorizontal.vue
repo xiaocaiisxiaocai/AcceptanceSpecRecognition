@@ -3,7 +3,7 @@ import { emitter } from "@/utils/mitt";
 import { useNav } from "@/layout/hooks/useNav";
 import LaySearch from "../lay-search/index.vue";
 import { responsiveStorageNameSpace } from "@/config";
-import { ref, nextTick, computed, onMounted } from "vue";
+import { ref, nextTick, computed, onMounted, onBeforeUnmount } from "vue";
 import { storageLocal, isAllEmpty } from "@pureadmin/utils";
 import { usePermissionStoreHook } from "@/store/modules/permission";
 import type { menuType } from "@/layout/types";
@@ -43,10 +43,17 @@ nextTick(() => {
   menuRef.value?.handleResize();
 });
 
+const handleLogoChange = (key: boolean) => {
+  showLogo.value = key;
+};
+
 onMounted(() => {
-  emitter.on("logoChange", key => {
-    showLogo.value = key;
-  });
+  emitter.on("logoChange", handleLogoChange);
+});
+
+onBeforeUnmount(() => {
+  // 仅解绑本组件的 handler，避免遗留监听或误删其他组件的监听
+  emitter.off("logoChange", handleLogoChange);
 });
 </script>
 

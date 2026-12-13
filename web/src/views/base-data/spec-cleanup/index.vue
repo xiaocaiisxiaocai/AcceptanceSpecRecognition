@@ -142,10 +142,14 @@ const clearPoll = () => {
   pollTimer = undefined;
 };
 
-const schedulePoll = () => {
+const schedulePoll = (delayMs = 500) => {
   clearPoll();
-  pollTimer = window.setTimeout(pollStatus, 500);
+  pollTimer = window.setTimeout(pollStatus, delayMs);
 };
+
+/** 连续轮询失败次数：瞬时网络抖动允许退避重试，超过上限才停止。 */
+let pollFailureCount = 0;
+const MAX_POLL_FAILURES = 5;
 
 const pollStatus = async () => {
   if (!scan.value?.id) return;
@@ -154,6 +158,7 @@ const pollStatus = async () => {
     if (response.code !== 0 || !response.data) {
       throw new Error(response.message || "读取扫描状态失败");
     }
+    pollFailureCount = 0;
     scan.value = response.data;
     if (isScanning.value) {
       schedulePoll();
@@ -161,11 +166,18 @@ const pollStatus = async () => {
       await loadCurrentView();
     }
   } catch (error) {
+    pollFailureCount += 1;
+    if (pollFailureCount < MAX_POLL_FAILURES) {
+      schedulePoll(Math.min(500 * 2 ** pollFailureCount, 5000));
+      return;
+    }
+    pollFailureCount = 0;
     ElMessage.error(getRequestErrorMessage(error, "读取扫描状态失败"));
   }
 };
 
 const startScan = async () => {
+  pollFailureCount = 0;
   if (thresholds.unusedDays <= thresholds.newItemGraceDays) {
     ElMessage.warning("长期未引用阈值必须大于新数据保护期");
     return;

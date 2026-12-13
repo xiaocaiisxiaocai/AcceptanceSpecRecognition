@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { loadAllPagedItems } from "@/utils/paged-options";
 import { computed, onMounted, reactive, ref } from "vue";
 import dayjs from "dayjs";
 import { ElMessage, ElMessageBox } from "element-plus";
@@ -76,8 +77,12 @@ const getRecommendationLabel = (value: string) =>
 
 const loadCustomers = async () => {
   try {
-    const response = await getCustomerList({ page: 1, pageSize: 100 });
-    if (response.code === 0) customers.value = response.data.items;
+    // 客户可能超过一页：加载全部，避免第 101 个之后的客户无法筛选/显示名称。
+    customers.value = await loadAllPagedItems(
+      (page, pageSize, signal) =>
+        getCustomerList({ page, pageSize }, { signal }),
+      { getKey: customer => customer.id }
+    );
   } catch (error: unknown) {
     if (!isGloballyHandledAuthError(error)) {
       ElMessage.error(getRequestErrorMessage(error, "加载客户列表失败"));

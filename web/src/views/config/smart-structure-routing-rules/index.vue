@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { runSerialByKey } from "@/utils/serial-queue";
 import { computed, onMounted, reactive, ref } from "vue";
 import {
   ElMessage,
@@ -273,7 +274,11 @@ const submit = async () => {
   }
 };
 
-const persistRow = async (row: SmartStructureRoutingRule) => {
+/** 行内联编辑每次变更都会保存：同一行必须串行提交，避免多个 PUT 乱序落库。 */
+const persistRow = (row: SmartStructureRoutingRule) =>
+  runSerialByKey(row.id, () => persistRowCore(row));
+
+const persistRowCore = async (row: SmartStructureRoutingRule) => {
   if (
     !ensurePermission(
       "btn:smart-structure-routing-rule:update",

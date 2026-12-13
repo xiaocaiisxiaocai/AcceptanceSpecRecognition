@@ -73,7 +73,8 @@ export const createEditAiServiceFormData = (
   purpose: normalizePurpose(detail.purpose ?? AiServicePurpose.None),
   priority: detail.priority ?? 0,
   endpoint: detail.endpoint ?? "",
-  apiKey: detail.apiKey ?? "",
+  // 详情返回的是脱敏串，不能放进可编辑输入框（局部修改会把掩码当真实 Key 保存）；留空表示不修改。
+  apiKey: "",
   embeddingModel: detail.embeddingModel ?? "",
   llmModel: detail.llmModel ?? "",
   disableThinking: !!detail.disableThinking,
@@ -153,8 +154,9 @@ export const buildUpdateAiServicePayload = (
     rowVersion: formData.rowVersion
   };
   const apiKey = formData.apiKey.trim();
-  if (apiKey !== originalApiKey) {
-    payload.apiKey = apiKey; // 允许清空
+  // 留空表示不修改；与脱敏原值相同也不提交。
+  if (apiKey && apiKey !== originalApiKey) {
+    payload.apiKey = apiKey;
   }
   return payload;
 };
