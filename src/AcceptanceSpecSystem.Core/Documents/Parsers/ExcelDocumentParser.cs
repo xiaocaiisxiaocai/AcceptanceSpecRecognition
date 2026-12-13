@@ -337,8 +337,12 @@ public class ExcelDocumentParser : IDocumentParser
 
             var r1 = merged.RangeAddress.FirstAddress.RowNumber;
             var c1 = merged.RangeAddress.FirstAddress.ColumnNumber;
-            var r2 = merged.RangeAddress.LastAddress.RowNumber;
-            var c2 = merged.RangeAddress.LastAddress.ColumnNumber;
+            // 展开范围裁剪到已用区域：避免超大合并区域（如 A1:XFD1048576）展开数十亿单元格耗尽 CPU/内存
+            var usedAddress = usedRange.RangeAddress;
+            r1 = Math.Max(r1, usedAddress.FirstAddress.RowNumber);
+            c1 = Math.Max(c1, usedAddress.FirstAddress.ColumnNumber);
+            var r2 = Math.Min(merged.RangeAddress.LastAddress.RowNumber, usedAddress.LastAddress.RowNumber);
+            var c2 = Math.Min(merged.RangeAddress.LastAddress.ColumnNumber, usedAddress.LastAddress.ColumnNumber);
 
             for (var r = r1; r <= r2; r++)
             {

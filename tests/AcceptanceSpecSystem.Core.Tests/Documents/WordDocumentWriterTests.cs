@@ -139,6 +139,47 @@ public class WordDocumentWriterTests
     }
 
     [Fact]
+    public async Task WriteTableDataAsync_ShouldAllowSameValueOnSameMergedCell()
+    {
+        using var stream = TestWordDocumentHelper.CreateHorizontalMergedTableDocument();
+
+        var count = await _writer.WriteTableDataAsync(stream, 0, new[]
+        {
+            CellWriteOperation.Create(1, 0, "SAME"),
+            CellWriteOperation.Create(1, 1, "SAME")
+        });
+
+        count.Should().Be(2, "相同值写入同一合并单元格应与 Excel 一致，视为成功而非抛异常");
+    }
+
+    [Fact]
+    public async Task WriteTableDataAsync_ShouldClearTextInsideContentControlsAndHyperlinks()
+    {
+        var data = new string[,] { { "H1", "H2" }, { "旧值", "B" } };
+        using var stream = TestWordDocumentHelper.CreateSimpleTableDocument(data);
+        using (var doc = DocumentFormat.OpenXml.Packaging.WordprocessingDocument.Open(stream, true))
+        {
+            var cell = doc.MainDocumentPart!.Document.Body!
+                .Descendants<DocumentFormat.OpenXml.Wordprocessing.TableRow>().ElementAt(1)
+                .Elements<DocumentFormat.OpenXml.Wordprocessing.TableCell>().First();
+            var paragraph = cell.Elements<DocumentFormat.OpenXml.Wordprocessing.Paragraph>().First();
+            var run = paragraph.Elements<DocumentFormat.OpenXml.Wordprocessing.Run>().First();
+            run.Remove();
+            paragraph.AppendChild(new DocumentFormat.OpenXml.Wordprocessing.SdtRun(
+                new DocumentFormat.OpenXml.Wordprocessing.SdtContentRun(run)));
+            doc.MainDocumentPart.Document.Save();
+        }
+
+        stream.Position = 0;
+        var ok = await _writer.WriteTableDataAsync(stream, 0, new[] { CellWriteOperation.Create(1, 0, "OK") });
+        ok.Should().Be(1);
+
+        stream.Position = 0;
+        var table = await _parser.ExtractTableDataAsync(stream, 0);
+        table.Rows[0].Cells[0].Value.Should().Be("OK", "内容控件中的旧文本不应残留");
+    }
+
+    [Fact]
     public async Task WriteTableDataAsync_ShouldHandleInvalidCellPosition()
     {
         // Arrange
