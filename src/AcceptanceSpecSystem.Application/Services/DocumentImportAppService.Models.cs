@@ -48,6 +48,9 @@ public sealed partial class DocumentImportAppService
 
         public int OverwriteCount { get; set; }
 
+        /// <summary>本次导入已被覆盖过的既有规格 Id，防止多行同时命中同一记录时互相覆盖。</summary>
+        public HashSet<int> OverwrittenSpecIds { get; } = new();
+
         public bool SkipSemanticDetection =>
             PendingDecisionMap.Count > 0 ||
             ConfirmedDifferenceKeys.Count > 0 ||

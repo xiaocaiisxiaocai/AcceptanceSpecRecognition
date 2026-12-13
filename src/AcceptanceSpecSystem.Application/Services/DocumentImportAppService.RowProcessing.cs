@@ -221,6 +221,11 @@ public sealed partial class DocumentImportAppService
     {
         if (context.ConfirmedDifferenceKeys.Contains(diffKey))
         {
+            if (SkipIfAlreadyOverwritten(context, row, existingSpec))
+            {
+                return true;
+            }
+
             var searchTextChanged =
                 NormalizeText(existingSpec.Project) != NormalizeText(row.Project) ||
                 NormalizeText(existingSpec.Specification) != NormalizeText(row.Specification);
@@ -250,6 +255,11 @@ public sealed partial class DocumentImportAppService
 
         if (context.PartiallyConfirmedDifferenceKeys.Contains(diffKey))
         {
+            if (SkipIfAlreadyOverwritten(context, row, existingSpec))
+            {
+                return true;
+            }
+
             await OverwriteAcceptanceAndRemarkAsync(
                 existingSpec,
                 context.CustomerId,
@@ -309,6 +319,12 @@ public sealed partial class DocumentImportAppService
             throw new InvalidOperationException("已确认的重复项对应记录不存在，请重新发起导入");
         }
 
+        if (decision.Decision != DifferenceDecision.Skip &&
+            SkipIfAlreadyOverwritten(context, row, existingSpec))
+        {
+            return true;
+        }
+
         if (decision.Decision == DifferenceDecision.Import)
         {
             await OverwriteAcceptanceSpecAsync(
@@ -346,6 +362,24 @@ public sealed partial class DocumentImportAppService
         }
 
         AddSkippedRow(context, row.RowIndex, GetSkippedMessage(decision.MatchType), row.RowValues);
+        return true;
+    }
+
+    /// <summary>
+    /// 同一次导入内若已有其他行覆盖过该既有记录，则本行跳过并提示，避免后者静默覆盖前者且重复计数。
+    /// 首次覆盖时登记并返回 false。
+    /// </summary>
+    private static bool SkipIfAlreadyOverwritten(
+        ImportExecutionContext context,
+        ImportRowPayload row,
+        AcceptanceSpec existingSpec)
+    {
+        if (context.OverwrittenSpecIds.Add(existingSpec.Id))
+        {
+            return false;
+        }
+
+        AddSkippedRow(context, row.RowIndex, "同一批次内已有其他行覆盖了该既有规格，本行已跳过", row.RowValues);
         return true;
     }
 

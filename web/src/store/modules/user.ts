@@ -158,27 +158,7 @@ export const useUserStore = defineStore("pure-user", {
           const { authorizationChanged } = setToken(data.data);
           if (authorizationChanged) {
             publishAuthSessionEvent("authorization-changed");
-            usePermissionStoreHook().handleWholeMenus([]);
-
-            const requiredPermissions =
-              (router.currentRoute.value.meta?.permissions as
-                | Array<string>
-                | undefined) ??
-              (router.currentRoute.value.meta?.permission as
-                | string
-                | undefined);
-
-            if (
-              requiredPermissions &&
-              !hasAnyPermission(this.permissions, requiredPermissions)
-            ) {
-              const fallbackPath =
-                findFirstMenuPath(usePermissionStoreHook().wholeMenus) ??
-                "/dashboard";
-              if (fallbackPath !== router.currentRoute.value.path) {
-                router.replace(fallbackPath);
-              }
-            }
+            this.applyAuthorizationChange();
           }
         }
         return data;
@@ -194,6 +174,28 @@ export const useUserStore = defineStore("pure-user", {
         });
 
       return refreshPromise;
+    },
+    /** 权限变化后重建菜单，并在当前页面失去权限时回退到首个可访问页面。 */
+    applyAuthorizationChange() {
+      usePermissionStoreHook().handleWholeMenus([]);
+
+      const requiredPermissions =
+        (router.currentRoute.value.meta?.permissions as
+          | Array<string>
+          | undefined) ??
+        (router.currentRoute.value.meta?.permission as string | undefined);
+
+      if (
+        requiredPermissions &&
+        !hasAnyPermission(this.permissions, requiredPermissions)
+      ) {
+        const fallbackPath =
+          findFirstMenuPath(usePermissionStoreHook().wholeMenus) ??
+          "/dashboard";
+        if (fallbackPath !== router.currentRoute.value.path) {
+          router.replace(fallbackPath);
+        }
+      }
     },
     /** 页面启动时通过 HttpOnly RefreshToken Cookie 恢复内存会话。 */
     async restoreSession() {
@@ -227,7 +229,12 @@ export const useUserStore = defineStore("pure-user", {
 
         // A token is never transmitted between tabs. The receiving tab obtains
         // its own access token through the protected cookie refresh endpoint.
-        void this.restoreSession();
+        // 发送方标签页已先写入共享资料，接收方 setToken 会比较出"无变化"而不重建菜单，
+        // 因此收到权限变更事件时需在恢复会话后主动重建菜单。
+        const authorizationChanged = event.type === "authorization-changed";
+        void this.restoreSession().then(restored => {
+          if (restored && authorizationChanged) this.applyAuthorizationChange();
+        });
       });
     }
   }

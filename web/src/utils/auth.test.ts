@@ -34,8 +34,14 @@ vi.mock("./permission", () => ({
   hasAllPermissions: vi.fn()
 }));
 
-const { getToken, hasBrowserRefreshSession, removeToken, setToken, userKey } =
-  await import("./auth");
+const {
+  clearAccessTokenInMemory,
+  getToken,
+  hasBrowserRefreshSession,
+  removeToken,
+  setToken,
+  userKey
+} = await import("./auth");
 
 describe("browser credential storage", () => {
   beforeEach(() => {
@@ -81,6 +87,21 @@ describe("browser credential storage", () => {
         refreshToken: expect.anything()
       })
     );
+  });
+
+  it("clearAccessTokenInMemory only drops the in-memory token and keeps the shared profile", () => {
+    setToken({
+      accessToken: "short-lived-access-token",
+      expires: new Date(Date.now() + 60_000),
+      username: "admin",
+      roleCode: "ADMIN",
+      permissions: ["users.read"]
+    });
+
+    clearAccessTokenInMemory();
+
+    expect(getToken().accessToken).toBeFalsy();
+    expect(mocks.values.get(userKey)).toMatchObject({ username: "admin" });
   });
 
   it("detects the readable CSRF cookie used as the refresh-session marker", () => {
