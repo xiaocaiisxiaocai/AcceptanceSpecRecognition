@@ -154,6 +154,61 @@ describe("useDataImportSmartStructureRecognition", () => {
     });
   });
 
+  it("并发应用识别结果时旧调用被丢弃，只有最后一次生效", async () => {
+    const autoTable = {
+      ...oldTable,
+      decision: "AutoApply",
+      recommendation: "Recommended"
+    };
+    apiMocks.recognizeSmartConfig.mockResolvedValue({
+      code: 0,
+      data: { fileId: 7, tables: [autoTable] }
+    });
+    const resolvers: Array<(v: boolean) => void> = [];
+    let calls = 0;
+    // 第一次调用（识别流程自带的应用）立即完成；之后的调用由测试手动放行。
+    const ensurePreviewDataLoaded = vi.fn().mockImplementation(() => {
+      if (calls++ === 0) return Promise.resolve(true);
+      return new Promise<boolean>(resolve => {
+        resolvers.push(resolve);
+      });
+    });
+    const state = useDataImportSmartStructureRecognition({
+      uploadedFile: ref({
+        fileId: 7,
+        fileName: "test.xlsx",
+        fileType: 1,
+        fileHash: "hash",
+        isDuplicate: false,
+        tableCount: 1,
+        tableCountReady: true
+      }),
+      selectedCustomerId: ref(1),
+      isExcelFile: ref(false),
+      currentStep: ref(1),
+      tableConfigs: ref<any[]>([]),
+      selectedTableIndexes: ref<number[]>([]),
+      selectedTables: ref<any[]>([]),
+      activeTableIndex: ref<number | null>(null),
+      importPreviewSelectionKeys: ref<string[]>([]),
+      excludedRowIndexMap: ref<Record<number, number[]>>({}),
+      smartStageText: ref(""),
+      selectedSmartTableIndexes: ref<number[]>([0]),
+      ensurePreviewDataLoaded
+    });
+    await state.runSmartStructureRecognition();
+
+    const first = state.applyCurrentSmartRecognizedTables();
+    await vi.waitFor(() => expect(resolvers).toHaveLength(1));
+    const second = state.applyCurrentSmartRecognizedTables();
+    await vi.waitFor(() => expect(resolvers).toHaveLength(2));
+
+    resolvers[0](true);
+    resolvers[1](true);
+    expect(await first).toBe(false);
+    expect(await second).toBe(true);
+  });
+
   it("确认接口失败时返回失败且不重新应用导入配置", async () => {
     const ensurePreviewDataLoaded = vi.fn().mockResolvedValue(true);
     const state = useDataImportSmartStructureRecognition({

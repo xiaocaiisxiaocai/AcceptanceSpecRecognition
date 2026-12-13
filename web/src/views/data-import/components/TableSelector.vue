@@ -97,18 +97,24 @@ const toggleSelectAll = (val: boolean) => {
 };
 
 // 加载表格列表
+let loadTablesVersion = 0;
 const loadTables = async () => {
   if (!props.fileId) return;
 
+  // 请求版本：fileId 快速切换时，旧文件的较慢响应不得覆盖新文件的表格列表。
+  const version = ++loadTablesVersion;
   loading.value = true;
   try {
-    tables.value = await loadFileTablesOnce(props.fileId);
+    const loaded = await loadFileTablesOnce(props.fileId);
+    if (version !== loadTablesVersion) return;
+    tables.value = loaded;
     // 根据外部 modelValue 同步本地选中态
     syncLocalSelectionFromModel();
   } catch (error) {
+    if (version !== loadTablesVersion) return;
     ElMessage.error(getRequestErrorMessage(error, "加载表格列表失败"));
   } finally {
-    loading.value = false;
+    if (version === loadTablesVersion) loading.value = false;
   }
 };
 

@@ -117,7 +117,13 @@ const resetState = () => {
   inlineEditorValidationError.value = "";
 };
 
-watch(() => props.table, resetState, { immediate: true });
+// 仅在识别结果"内容"真正变化时才重置人工编辑；父组件仅替换表对象引用
+// （如字段冲突弹窗确认后重建数组）而内容不变时，不得丢弃用户正在编辑的区域。
+watch(
+  () => JSON.stringify([props.table.tableIndex, getRecognizedRegions()]),
+  resetState,
+  { immediate: true }
+);
 watch(controlsLocked, locked => {
   if (!locked) return;
   rangeEditorVisible.value = false;
