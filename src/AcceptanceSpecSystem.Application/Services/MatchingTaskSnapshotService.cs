@@ -154,10 +154,26 @@ public sealed class MatchingTaskSnapshotService
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                var taskResult = DeserializeFillTaskResult(candidate.PayloadJson);
-                if (taskResult?.FileMutationPending != true ||
+                var candidateResult = DeserializeFillTaskResult(candidate.PayloadJson);
+                if (candidateResult?.FileMutationPending != true ||
                     !candidate.CreatedByUserId.HasValue ||
                     !candidate.CompanyId.HasValue)
+                {
+                    continue;
+                }
+
+                // 与填充路径使用同一把文件锁：恢复期间 HTTP 已可进入，另一个请求（或另一实例）
+                // 可能正在提交同一任务；不加锁会把刚提交的写回覆盖回原文件。
+                await using var operationLock = await _unitOfWork.AcquireOperationLockAsync(
+                    $"matching-fill:{candidate.CompanyId.Value}:{candidateResult.SourceFileId}",
+                    cancellationToken);
+
+                // 拿到锁后重新读取最新状态：任务可能已在等待期间提交完成（pending 已清除）或被删除。
+                var latest = await _unitOfWork.MatchingFillTasks
+                    .Query()
+                    .FirstOrDefaultAsync(task => task.TaskId == candidate.TaskId, cancellationToken);
+                var taskResult = latest == null ? null : DeserializeFillTaskResult(latest.PayloadJson);
+                if (taskResult?.FileMutationPending != true)
                 {
                     continue;
                 }
@@ -198,11 +214,18 @@ public sealed class MatchingTaskSnapshotService
         }
 
         var relativePath = await _fileStorage.SaveFilledWordAsync(downloadFileName, content, cancellationToken);
+
+        // 只合并产物字段到数据库中的最新快照，不能用请求开始时读到的旧快照整体覆盖：
+        // 旧快照可能仍是 pending，会把已提交完成的任务重新标记为待恢复。
+        var latestResult = DeserializeFillTaskResult(entity.PayloadJson) ?? taskResult;
+        latestResult.DownloadArtifactRelativePath = relativePath;
+        latestResult.DownloadArtifactFileName = downloadFileName;
+        latestResult.DownloadArtifactContentType = contentType;
         taskResult.DownloadArtifactRelativePath = relativePath;
         taskResult.DownloadArtifactFileName = downloadFileName;
         taskResult.DownloadArtifactContentType = contentType;
 
-        entity.PayloadJson = JsonSerializer.Serialize(taskResult, FillTaskJsonOptions);
+        entity.PayloadJson = JsonSerializer.Serialize(latestResult, FillTaskJsonOptions);
         _unitOfWork.MatchingFillTasks.Update(entity);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
     }
@@ -345,7 +368,9 @@ public sealed class MatchingTaskSnapshotService
     {
         var expiredTasks = await _unitOfWork.MatchingFillTasks
             .Query(asNoTracking: false)
-            .Where(task => task.CreatedAt < expireTime)
+            .Where(task => task.CreatedAt < expireTime &&
+                           // 仍待恢复的任务是文件写回的唯一恢复依据（含回滚副本），不得按过期清理。
+                           !task.PayloadJson.Contains("\"fileMutationPending\":true"))
             .ToListAsync(cancellationToken);
 
         if (expiredTasks.Count == 0)

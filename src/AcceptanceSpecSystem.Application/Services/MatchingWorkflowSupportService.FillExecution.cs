@@ -184,6 +184,10 @@ public sealed partial class MatchingWorkflowSupportService
                     currentSnapshot,
                     currentMatchRows,
                     cancellationToken);
+
+                // 重建的快照会过滤空源行，使人工填写行丢失所在区域的列并回落到表级列；合并回规范化源行。
+                foreach (var (rowIndex, sourceItem) in currentSnapshot.SourceRowLookup)
+                    currentMatchLookups[table.TableIndex].SourceRowLookup.TryAdd(rowIndex, sourceItem);
             }
             else if (!currentMatchLookups.ContainsKey(table.TableIndex))
             {

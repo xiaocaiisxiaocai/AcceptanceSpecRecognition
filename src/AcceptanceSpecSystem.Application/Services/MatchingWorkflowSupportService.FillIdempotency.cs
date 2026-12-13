@@ -64,16 +64,26 @@ public sealed partial class MatchingWorkflowSupportService
                     break;
                 }
 
+                // 回读到仍是 pending 的任务说明最终提交与恢复都没有成功：文件处于中间状态，
+                // 不能当作“已完成”返回，必须保留原始失败让客户端重试。
+                if (existingTask is { FileMutationPending: true })
+                {
+                    break;
+                }
+
                 if (existingTask != null)
                 {
                     EnsureIdempotentFillRequestMatches(existingTask, request.FileId, requestFingerprint);
+                    var isWordTask =
+                        (existingTask.DownloadArtifactFileName ?? existingTask.FilledFilePath ?? string.Empty)
+                            .EndsWith(".docx", StringComparison.OrdinalIgnoreCase);
                     return Result(
                         new ExecuteFillResponse
                         {
                             TaskId = existingTask.TaskId,
                             FilledCount = existingTask.FilledCount,
                             SkippedCount = existingTask.SkippedCount,
-                            DownloadUrl = string.Empty
+                            DownloadUrl = isWordTask ? $"/api/matching/download/{existingTask.TaskId}" : string.Empty
                         },
                         "该填充请求已由其他执行实例完成，已返回原任务结果");
                 }
