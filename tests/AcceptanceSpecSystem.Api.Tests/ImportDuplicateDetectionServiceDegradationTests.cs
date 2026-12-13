@@ -101,6 +101,37 @@ public class ImportDuplicateDetectionServiceAvailabilityTests
     }
 
     [Fact]
+    public async Task DetectAsync_WhenLlmReviewBudgetExhausted_ShouldStopCallingLlmAndFallBackToManualReview()
+    {
+        var llmReviewService = new CountingLlmReviewService();
+        var service = new ImportDuplicateDetectionService(
+            new RecordingEmbeddingService(),
+            llmReviewService,
+            NullLogger<ImportDuplicateDetectionService>.Instance);
+
+        var session = await service.CreateSessionAsync(
+            [CreateSpec(1, "平台吸附精度", "平台平面度需控制在0.05mm以内")],
+            new ImportDuplicateCheckOptions
+            {
+                EnableSemanticDuplicateCheck = true,
+                SemanticMinScore = 0.1,
+                SemanticTopK = 1,
+                EnableLlmDuplicateReview = true,
+                LlmPassScore = 0.1
+            });
+
+        ImportSemanticDuplicateMatch? last = null;
+        for (var index = 0; index < 305; index++)
+        {
+            last = await session.DetectAsync($"平台精度{index}", $"平面度控制在0.05mm以内{index}");
+        }
+
+        llmReviewService.CallCount.Should().Be(300, "单次导入的 LLM 复核调用必须有上限");
+        last.Should().NotBeNull();
+        last!.IsHighConfidence.Should().BeFalse("预算耗尽后只能转人工确认，不能自动当作重复");
+    }
+
+    [Fact]
     public async Task RefreshCandidateAsync_WhenQueryEmbeddingAlreadyCached_ShouldReuseCacheWithoutSecondEmbeddingCall()
     {
         var embeddingService = new FailOnSecondSingleEmbeddingService();
@@ -320,6 +351,31 @@ public class ImportDuplicateDetectionServiceAvailabilityTests
     {
         public Task<LlmReviewResult?> ReviewAsync(LlmReviewRequest request, CancellationToken cancellationToken = default)
             => throw new AiServiceUnavailableException("LLM 复核失败");
+
+        public async IAsyncEnumerable<string> ReviewStreamAsync(
+            LlmReviewRequest request,
+            [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
+        {
+            await Task.CompletedTask;
+            yield break;
+        }
+
+        public bool TryParseReviewResult(string raw, out LlmReviewResult result)
+        {
+            result = null!;
+            return false;
+        }
+    }
+
+    private sealed class CountingLlmReviewService : ILlmReviewService
+    {
+        public int CallCount { get; private set; }
+
+        public Task<LlmReviewResult?> ReviewAsync(LlmReviewRequest request, CancellationToken cancellationToken = default)
+        {
+            CallCount++;
+            return Task.FromResult<LlmReviewResult?>(new LlmReviewResult { Score = 95, Reason = "匹配", Commentary = "测试" });
+        }
 
         public async IAsyncEnumerable<string> ReviewStreamAsync(
             LlmReviewRequest request,
