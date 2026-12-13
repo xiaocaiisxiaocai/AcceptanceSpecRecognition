@@ -12,6 +12,23 @@ public class ExcelDocumentParserTests
     private readonly ExcelDocumentParser _parser = new();
 
     [Fact]
+    public void BuildMergedLookup_ShouldClipHugeMergedRangeToUsedRange()
+    {
+        using var workbook = new XLWorkbook();
+        var sheet = workbook.AddWorksheet("S");
+        sheet.Cell(1, 1).Value = "项目";
+        sheet.Cell(5, 4).Value = "x";
+        sheet.Range(1, 1, 200000, 16000).Merge();
+        var used = sheet.RangeUsed()!;
+
+        var method = typeof(ExcelDocumentParser).GetMethod(
+            "BuildMergedLookup", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        var result = (System.Collections.IDictionary)method.Invoke(null, [sheet, used, CancellationToken.None])!;
+
+        result.Count.Should().BeLessThanOrEqualTo(20, "展开范围必须裁剪到已用区域（5 行 × 4 列）");
+    }
+
+    [Fact]
     public async Task ExtractDocumentSnapshotAsync_ShouldReturnSheetInfoAndDataTogether()
     {
         using var workbook = new XLWorkbook();

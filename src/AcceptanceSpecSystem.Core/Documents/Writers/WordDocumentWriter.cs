@@ -197,12 +197,16 @@ public class WordDocumentWriter : IDocumentWriter
             var table = tables[tableIndex];
             var rows = table.Elements<TableRow>().ToList();
             var cellMap = BuildCellMap(rows, cancellationToken);
-            var writtenCells = new HashSet<TableCell>(ReferenceEqualityComparer.Instance);
+            var writtenCells = new Dictionary<TableCell, string>(ReferenceEqualityComparer.Instance);
 
             foreach (var operation in operations)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                EnsureUniqueWriteTarget(cellMap, operation, writtenCells, tableIndex);
+                if (IsDuplicateOfWrittenTarget(cellMap, operation, writtenCells, tableIndex))
+                {
+                    totalSuccess++;
+                    continue;
+                }
                 if (TryWriteCell(cellMap, rows, operation, cancellationToken))
                 {
                     totalSuccess++;
@@ -245,12 +249,16 @@ public class WordDocumentWriter : IDocumentWriter
         var cellMap = BuildCellMap(rows, cancellationToken);
 
         int successCount = 0;
-        var writtenCells = new HashSet<TableCell>(ReferenceEqualityComparer.Instance);
+        var writtenCells = new Dictionary<TableCell, string>(ReferenceEqualityComparer.Instance);
 
         foreach (var operation in operationsList)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            EnsureUniqueWriteTarget(cellMap, operation, writtenCells, tableIndex);
+            if (IsDuplicateOfWrittenTarget(cellMap, operation, writtenCells, tableIndex))
+            {
+                successCount++;
+                continue;
+            }
             if (TryWriteCell(cellMap, rows, operation, cancellationToken))
             {
                 successCount++;
@@ -264,18 +272,30 @@ public class WordDocumentWriter : IDocumentWriter
         return successCount;
     }
 
-    private static void EnsureUniqueWriteTarget(
+    /// <summary>
+    /// 检查写入目标是否已被写过：纵向合并单元格会被解析为多行，
+    /// 同一目标写入相同值视为重复（跳过并计成功，与 Excel 写入器一致），写入不同值才视为冲突。
+    /// </summary>
+    private static bool IsDuplicateOfWrittenTarget(
         IReadOnlyDictionary<(int row, int col), TableCell> cellMap,
         CellWriteOperation operation,
-        HashSet<TableCell> writtenCells,
+        Dictionary<TableCell, string> writtenCells,
         int tableIndex)
     {
-        if (cellMap.TryGetValue((operation.RowIndex, operation.ColumnIndex), out var cell) &&
-            !writtenCells.Add(cell))
+        if (!cellMap.TryGetValue((operation.RowIndex, operation.ColumnIndex), out var cell))
+            return false;
+
+        if (writtenCells.TryGetValue(cell, out var previous))
         {
+            if (string.Equals(previous, operation.Value, StringComparison.Ordinal))
+                return true;
+
             throw new InvalidOperationException(
                 $"多个写入操作指向表格{tableIndex + 1}中的同一合并单元格，请检查行列映射");
         }
+
+        writtenCells[cell] = operation.Value;
+        return false;
     }
 
     /// <summary>
@@ -402,7 +422,8 @@ public class WordDocumentWriter : IDocumentWriter
 
         // 使用第一个段落
         var firstParagraph = paragraphs[0];
-        var firstRun = firstParagraph.Elements<Run>().FirstOrDefault();
+        // 解析器按 Descendants<Run> 读取文本（含超链接/内容控件/修订内的 Run），写入也需按同口径清理，否则旧值残留。
+        var firstRun = firstParagraph.Descendants<Run>().FirstOrDefault();
         RunProperties? runProps = null;
 
         if (firstRun != null)
@@ -410,12 +431,13 @@ public class WordDocumentWriter : IDocumentWriter
             // 保存原有格式
             runProps = firstRun.RunProperties?.CloneNode(true) as RunProperties;
 
-            // 清除所有runs
-            foreach (var run in firstParagraph.Elements<Run>().ToList())
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                run.Remove();
-            }
+        }
+
+        // 清除段落内除段落属性外的全部内容（含 Hyperlink / SdtRun / InsertedRun 等容器中的 Run）
+        foreach (var child in firstParagraph.ChildElements.Where(item => item is not ParagraphProperties).ToList())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            child.Remove();
         }
 
         // 设置第一行文本

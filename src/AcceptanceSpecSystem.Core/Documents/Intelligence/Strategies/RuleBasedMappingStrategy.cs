@@ -11,6 +11,12 @@ namespace AcceptanceSpecSystem.Core.Documents.Intelligence.Strategies;
 /// </summary>
 public sealed class RuleBasedMappingStrategy : IRuleBasedMappingStrategy
 {
+    /// <summary>OK/NG 判定词（按英文单词边界匹配，避免 Length/Spring/Look 等普通英文单词被误判）。</summary>
+    private static readonly System.Text.RegularExpressions.Regex OkNgTokenRegex = new(
+        @"(?<![A-Za-z])(OK|NG)(?![A-Za-z])",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled,
+        TimeSpan.FromMilliseconds(100));
+
     private readonly ITextPreprocessingPipeline _textPipeline;
     private readonly ILogger<RuleBasedMappingStrategy> _logger;
 
@@ -284,8 +290,7 @@ public sealed class RuleBasedMappingStrategy : IRuleBasedMappingStrategy
 
         // 检查是否为验收列（包含 OK/NG）
         var okNgCount = samples.Count(s =>
-            s.Contains("OK", StringComparison.OrdinalIgnoreCase) ||
-            s.Contains("NG", StringComparison.OrdinalIgnoreCase) ||
+            OkNgTokenRegex.IsMatch(s) ||
             s.Contains("✓") || s.Contains("✗") ||
             s.Contains("合格") || s.Contains("不合格"));
 

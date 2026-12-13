@@ -16,6 +16,26 @@ public class RuleBasedMappingStrategyTests
     private static IReadOnlyDictionary<ColumnType, IReadOnlyList<string>> DefaultSynonyms() =>
         ColumnMappingRuleDefaults.GetAll();
 
+    [Theory]
+    [InlineData("Length ≤ 10mm", false)]
+    [InlineData("Spring force 5N", false)]
+    [InlineData("Looking good", false)]
+    [InlineData("OK", true)]
+    [InlineData("■OK   □NG", true)]
+    [InlineData("ng", true)]
+    public void GuessColumnTypeByData_ShouldMatchOkNgOnlyAsWholeWords(string sample, bool expectedAcceptance)
+    {
+        var strategy = CreateStrategy();
+        var method = typeof(RuleBasedMappingStrategy).GetMethod(
+            "GuessColumnTypeByData", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        IReadOnlyList<IReadOnlyList<string>> rows = [[sample], [sample]];
+
+        var result = method.Invoke(strategy, [0, rows])!;
+        var type = (ColumnType)result.GetType().GetField("Item1")!.GetValue(result)!;
+
+        (type == ColumnType.Acceptance).Should().Be(expectedAcceptance);
+    }
+
     [Fact]
     public async Task IdentifyAsync_WithTraditionalAcceptanceHeaders_ShouldMapColumns()
     {
