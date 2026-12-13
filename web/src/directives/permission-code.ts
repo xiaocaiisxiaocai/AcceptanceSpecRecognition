@@ -44,15 +44,15 @@ export function createPermissionDirective(name: string): Directive {
 
       permissionEl.__permissionCodeScope__?.stop();
       const scope = effectScope();
-      const stopScope = scope.run(() => {
+      scope.run(() => {
         watch(
           () => useUserStoreHook().permissions.slice(),
           () => applyPermissionState(permissionEl)
         );
       });
-      if (stopScope !== undefined) {
-        permissionEl.__permissionCodeScope__ = scope;
-      }
+      // scope.run 返回的是回调返回值（此处为 undefined），不能用它判断是否成功；
+      // 必须无条件保存 scope，否则卸载时无法停止 watcher，造成泄漏。
+      permissionEl.__permissionCodeScope__ = scope;
     },
     updated(el: HTMLElement, binding: DirectiveBinding<PermissionValue>) {
       const permissionEl = el as PermissionDirectiveElement;

@@ -326,7 +326,14 @@ const syncSelectionsWithItems = () => {
       return;
     }
 
-    if (isNoAnswerPlaceholderRow(item) || !canUseBestMatch(item)) {
+    // 有决策风险的行允许用户手动确认采用；同步时必须按手动确认的放行条件保留该选择，
+    // 否则切换 Tab 重新挂载或其他行状态变化后确认会被静默清掉。
+    const keepsManualConfirmation =
+      existing?.manualConfirmed === true && canManuallyAcceptBestMatch(item);
+    if (
+      isNoAnswerPlaceholderRow(item) ||
+      (!canUseBestMatch(item) && !keepsManualConfirmation)
+    ) {
       nextSelections.set(item.rowIndex, null);
       if (existingManualCleared) {
         nextManualClearedRows.add(item.rowIndex);

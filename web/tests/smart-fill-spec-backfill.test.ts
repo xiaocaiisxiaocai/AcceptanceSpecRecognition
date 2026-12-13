@@ -138,3 +138,23 @@ test("smart-fill 重新开始或重新上传文件时应清空回填待执行状
     /const handleRestart = \(\) => \{[\s\S]*resetPendingBackfillState\(\);/
   );
 });
+
+test("回写资料库成功但填充失败后重试，不应再次对已回写的行弹出回写对话框", () => {
+  const source = readFileSync(
+    new URL(
+      "../src/views/smart-fill/composables/useSmartFillExecution.ts",
+      import.meta.url
+    ),
+    "utf8"
+  );
+
+  assert.match(source, /backfilledRowKeys\.add\(buildBackfillRowKey\(item\)\)/);
+  assert.match(
+    source,
+    /getAllBackfillCandidates\(\) \?\? \[\]\s*\)\.filter\(item => !backfilledRowKeys\.has\(buildBackfillRowKey\(item\)\)\)/
+  );
+  assert.match(
+    source,
+    /if \(res\.code === 0\) \{\s*backfilledRowKeys\.clear\(\)/
+  );
+});

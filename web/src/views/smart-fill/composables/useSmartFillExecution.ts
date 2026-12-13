@@ -183,10 +183,16 @@ export function useSmartFillExecution({
     return request;
   };
 
+  // 已成功回写资料库的行（fileId:tableIndex:rowIndex）。填充失败后重试时不再重复弹出/写库，填充成功后清空。
+  const backfilledRowKeys = new Set<string>();
+  const buildBackfillRowKey = (candidate: SmartFillBackfillCandidate) =>
+    `${uploadedFile.value?.fileId ?? ""}:${candidate.tableIndex}:${candidate.rowIndex}`;
+
   const runExecuteFill = async (request: BatchExecuteFillRequest) => {
     const res = await batchExecuteFill(request);
 
     if (res.code === 0) {
+      backfilledRowKeys.clear();
       taskId.value = res.data.taskId;
       if (canDownloadFillResult.value) {
         const downloaded = await downloadTaskResult(res.data.taskId);
@@ -304,6 +310,9 @@ export function useSmartFillExecution({
           ElMessage.error(res.message || "回填验收规格失败");
           return;
         }
+        candidates.forEach(item =>
+          backfilledRowKeys.add(buildBackfillRowKey(item))
+        );
         const overwrittenItems = writeCandidates
           .filter(item => item.decision === "overwrite")
           .map(item => ({
@@ -381,8 +390,9 @@ export function useSmartFillExecution({
       return;
     }
 
-    const decisionCandidates =
-      batchPreviewTabsRef.value?.getAllBackfillCandidates() ?? [];
+    const decisionCandidates = (
+      batchPreviewTabsRef.value?.getAllBackfillCandidates() ?? []
+    ).filter(item => !backfilledRowKeys.has(buildBackfillRowKey(item)));
     if (decisionCandidates.length > 0) {
       openBackfillDialog(executeRequest, decisionCandidates);
       return;

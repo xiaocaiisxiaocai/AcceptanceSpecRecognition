@@ -314,6 +314,29 @@ test("需要确认和不建议填充行应支持人工编辑，需要确认行�
   assert.match(dataTableSource, /canShowClearSelection/);
 });
 
+test("手动确认过的有风险行在选择同步时应被保留", () => {
+  const source = readProjectFile(
+    "web/src/views/smart-fill/components/MatchPreviewTable.vue"
+  );
+
+  assert.match(
+    source,
+    /keepsManualConfirmation[\s\S]*existing\?\.manualConfirmed === true && canManuallyAcceptBestMatch\(item\)/
+  );
+  assert.match(source, /!canUseBestMatch\(item\) && !keepsManualConfirmation/);
+});
+
+test("TablePreview 命中缓存时必须复位 loading", () => {
+  const source = readProjectFile(
+    "web/src/views/data-import/components/TablePreview.vue"
+  );
+
+  assert.match(
+    source,
+    /tableData\.value = cached;[\s\S]{0,200}loading\.value = false;[\s\S]{0,80}emit\("loaded", cached\)/
+  );
+});
+
 test("llm-stream 收口只应处理本次仍待完成的复核行", () => {
   const llmStreamSource = readProjectFile(
     "web/src/views/smart-fill/composables/useSmartFillLlmStream.ts"
