@@ -124,13 +124,23 @@ internal sealed class OllamaNativeChatCompletionService : IChatCompletionService
         {
             var line = await reader.ReadLineAsync(requestCts.Token);
             if (line == null)
-                yield break;
+            {
+                // 流在收到 done=true 之前结束（显存不足、模型卸载、连接中断等）：不能当作正常完成，否则调用方会拿到截断结果。
+                throw new InvalidOperationException("Ollama 流式响应在完成前中断，结果可能不完整");
+            }
 
             if (string.IsNullOrWhiteSpace(line))
                 continue;
 
             var payload = JsonSerializer.Deserialize<OllamaChatResponse>(line, JsonOptions)
                 ?? throw new InvalidOperationException("Ollama 流式返回内容为空");
+
+            if (!string.IsNullOrWhiteSpace(payload.Error))
+            {
+                throw new AiServiceHttpException(
+                    System.Net.HttpStatusCode.InternalServerError,
+                    $"Ollama 流式返回错误: {TrimMessage(payload.Error)}");
+            }
 
             if (!string.IsNullOrEmpty(payload.Message?.Content))
             {
@@ -391,6 +401,9 @@ internal sealed class OllamaNativeChatCompletionService : IChatCompletionService
 
     private sealed class OllamaChatResponse
     {
+        [JsonPropertyName("error")]
+        public string? Error { get; init; }
+
         [JsonPropertyName("message")]
         public OllamaMessage? Message { get; init; }
 
