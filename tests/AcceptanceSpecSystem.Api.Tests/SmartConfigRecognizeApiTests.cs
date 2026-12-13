@@ -133,6 +133,65 @@ public class SmartConfigRecognizeApiTests : IClassFixture<ApiWebApplicationFacto
     }
 
     [Fact]
+    public async Task Recognize_WhenTemplateEndsBeforeLongerNewFile_ShouldNotAutoApplyAndSilentlyDropRows()
+    {
+        var customerId = await CreateCustomerAsync("智能识别-模板行数增长客户");
+        var firstFileId = await UploadExcelAsync(CreateRowsExcelBytes(2), "smart-recognize-template-short.xlsx");
+        await _client.PostAsync("/api/smart-config/confirm", ApiClientJson.ToJsonContent(new
+        {
+            fileId = firstFileId,
+            customerId,
+            templateName = "短文件模板",
+            headers = new[] { "项目", "规格内容", "验收结果", "备注" },
+            projectColumnIndex = 0,
+            specificationColumnIndex = 1,
+            acceptanceColumnIndex = 2,
+            remarkColumnIndex = 3,
+            headerRowIndex = 0,
+            headerRowCount = 1,
+            dataStartRowIndex = 1,
+            dataEndRowIndex = 2,
+            isSpecificationOnly = false,
+            learnedColumns = Array.Empty<object>()
+        }));
+        var longerFileId = await UploadExcelAsync(CreateRowsExcelBytes(8), "smart-recognize-template-long.xlsx");
+
+        var response = await _client.PostAsync("/api/smart-config/recognize", ApiClientJson.ToJsonContent(new
+        {
+            fileId = longerFileId,
+            customerId
+        }));
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var body = await response.ReadAsAsync<ApiResponse<JsonElement>>();
+        var table = body.Data.GetProperty("tables").EnumerateArray().Single();
+        table.GetProperty("decision").GetString().Should().Be("NeedConfirm",
+            "新文件比模板多出业务行时不能沿用旧结束行自动采用，否则会静默漏掉后面的行");
+        table.GetProperty("regions").EnumerateArray().Single()
+            .GetProperty("dataEndRowIndex").GetInt32().Should().Be(8, "范围必须覆盖新文件的全部数据行");
+    }
+
+    private static byte[] CreateRowsExcelBytes(int dataRows)
+    {
+        using var workbook = new XLWorkbook();
+        var worksheet = workbook.AddWorksheet("验收表");
+        string[] headers = ["项目", "规格内容", "验收结果", "备注"];
+        for (var column = 0; column < headers.Length; column++)
+            worksheet.Cell(1, column + 1).Value = headers[column];
+        for (var row = 1; row <= dataRows; row++)
+        {
+            worksheet.Cell(row + 1, 1).Value = $"外观检查{row}";
+            worksheet.Cell(row + 1, 2).Value = $"表面无划伤，尺寸公差±0.0{row}mm";
+            worksheet.Cell(row + 1, 3).Value = "目视 OK";
+            worksheet.Cell(row + 1, 4).Value = "抽检";
+        }
+
+        using var stream = new MemoryStream();
+        workbook.SaveAs(stream);
+        return stream.ToArray();
+    }
+
+    [Fact]
     public async Task Recognize_WhenHighestUsageTemplateRegionIsStale_ShouldSelectHealthyVariant()
     {
         var customerId = await CreateCustomerAsync("智能识别-多模板择优客户");

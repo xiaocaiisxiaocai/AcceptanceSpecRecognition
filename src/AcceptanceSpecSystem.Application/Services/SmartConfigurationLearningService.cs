@@ -195,6 +195,29 @@ public sealed class SmartConfigurationLearningService
     {
         var scopeKey = ColumnMappingRule.BuildScopeKey(customerId);
         var normalizedPattern = ColumnMappingRule.NormalizePattern(pattern);
+
+        // 用户把同一表头更正到另一个字段时，旧字段上自动学习的规则必须失效；
+        // 否则两条规则置信度、优先级打平，按字段枚举顺序仍会命中旧映射，更正永远不生效。
+        // 手工规则（含显式禁用）不动。
+        var supersededRules = await _unitOfWork.ColumnMappingRules.Query(asNoTracking: false)
+            .Where(rule =>
+                rule.ScopeKey == scopeKey &&
+                rule.NormalizedPattern == normalizedPattern &&
+                rule.TargetField != targetField &&
+                rule.Source == ColumnMappingRuleSource.Learned &&
+                rule.Enabled)
+            .ToListAsync(cancellationToken);
+        foreach (var superseded in supersededRules)
+        {
+            superseded.Enabled = false;
+            superseded.UpdatedAt = DateTime.UtcNow;
+        }
+
+        if (supersededRules.Count > 0)
+        {
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+
         var existing = await _unitOfWork.ColumnMappingRules.Query(asNoTracking: false)
             .FirstOrDefaultAsync(rule =>
                 rule.ScopeKey == scopeKey &&

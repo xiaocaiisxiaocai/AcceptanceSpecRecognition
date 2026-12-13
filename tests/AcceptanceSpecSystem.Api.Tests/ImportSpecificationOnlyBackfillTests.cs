@@ -330,6 +330,42 @@ public class ImportSpecificationOnlyBackfillTests : IClassFixture<ApiWebApplicat
         return json.Data.GetProperty("fileId").GetInt32();
     }
 
+    [Theory]
+    [InlineData(99, 1, 2, 1)]
+    [InlineData(0, 1, 2, 50)]
+    public async Task ImportWord_WhenColumnOrDataStartIsOutsideTable_ShouldReturnBadRequestInsteadOfEmptyImport(
+        int specificationColumn,
+        int acceptanceColumn,
+        int remarkColumn,
+        int dataStartRowIndex)
+    {
+        var scope = await SeedImportScopeAsync();
+        var fileId = await UploadWordAsync(CreateSpecificationOnlyDocxBytes(
+            "规格内容", "验收标准", "备注",
+            "WORD-RANGE", "A1", "R1"));
+
+        var response = await ImportWordAsync(new
+        {
+            fileId,
+            tableIndex = 0,
+            customerId = scope.CustomerId,
+            processId = scope.ProcessId,
+            isSpecificationOnly = true,
+            mapping = new
+            {
+                specificationColumn,
+                acceptanceColumn,
+                remarkColumn,
+                headerRowIndex = 0,
+                dataStartRowIndex
+            }
+        });
+
+        var json = await response.ReadAsAsync<ApiResponse<JsonElement>>();
+        json.Code.Should().Be(400, "列号或数据起始行越界时应明确报错，而不是“导入完成：成功0”");
+        (await CountSpecsAsync(scope.CustomerId, scope.ProcessId)).Should().Be(0);
+    }
+
     private async Task<int> UploadWordAsync(byte[] bytes)
     {
         using var content = new MultipartFormDataContent();
