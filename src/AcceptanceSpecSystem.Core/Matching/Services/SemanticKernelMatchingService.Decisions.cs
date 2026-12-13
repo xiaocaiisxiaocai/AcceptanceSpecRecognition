@@ -20,7 +20,9 @@ public partial class SemanticKernelMatchingService : IMatchingService
         // 型号/料号冲突按更高置信度门槛把关（错填物料是验收场景最危险错误）。
         // 量纲型硬冲突（数值/单位、温度跨温标、尺寸元组）是确定性铁律，任何模式（含语义优先）都不允许 LLM 覆盖，
         // 避免 LLM 幻觉把"数值差一个量级"的规格判成等价后直接填错；方向/极性等语义方向类硬冲突仍交由 LLM 裁决。
+        // 歧义行（Top-1/Top-2 分差过小）即使 LLM 判等价，也可能只是在候选之间二选一，必须人工确认。
         if (config.EnableLlmSemanticPriority &&
+            !isAmbiguous &&
             candidate.LlmEquivalence?.Verdict == LlmEquivalenceVerdict.Equivalent &&
             !HasDimensionalHardConflict(candidate.Issues) &&
             MeetsEquivalenceConfidenceFloor(candidate, config))

@@ -168,6 +168,18 @@ public sealed partial class SpecCanonicalizer : ISpecCanonicalizer
         return false;
     }
 
+    /// <summary>
+    /// 统一小数点：“1,000”“12,345.6”这类千分位写法去掉逗号（否则 1,000mm 会被当成 1mm）；
+    /// 其余单个逗号按小数点处理（如 0,5mm）。
+    /// </summary>
+    internal static string NormalizeDecimalSeparator(string number)
+    {
+        if (System.Text.RegularExpressions.Regex.IsMatch(number, @"^-?\d{1,3}(,\d{3})+(\.\d+)?$"))
+            return number.Replace(",", string.Empty);
+
+        return number.Replace(",", ".");
+    }
+
     public IReadOnlyList<(double BaseValue, string Dimension, string OriginalExpression)>
         ExtractNormalizedValues(string text)
     {
@@ -177,7 +189,7 @@ public sealed partial class SpecCanonicalizer : ISpecCanonicalizer
         var results = new List<(double, string, string)>();
         foreach (Match match in _numericUnitRegex.Matches(text))
         {
-            var numStr = match.Groups["num"].Value.Replace(",", ".");
+            var numStr = NormalizeDecimalSeparator(match.Groups["num"].Value);
             var unit = match.Groups["unit"].Value;
 
             if (!double.TryParse(numStr,
@@ -223,7 +235,7 @@ public sealed partial class SpecCanonicalizer : ISpecCanonicalizer
                 continue;
             }
 
-            var numStr = match.Value.Replace(",", ".");
+            var numStr = NormalizeDecimalSeparator(match.Value);
             if (double.TryParse(numStr,
                     System.Globalization.NumberStyles.Any,
                     System.Globalization.CultureInfo.InvariantCulture,

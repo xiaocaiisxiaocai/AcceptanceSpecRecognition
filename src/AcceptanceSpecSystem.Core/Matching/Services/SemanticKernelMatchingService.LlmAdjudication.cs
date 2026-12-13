@@ -276,6 +276,8 @@ public partial class SemanticKernelMatchingService : IMatchingService
 
         if (llmCircuitBreaker.IsOpen)
         {
+            // 熔断属于“未实际裁决”：必须标记失败，否则强 Embedding 兜底会在 LLM 故障时放行自动填充（fail-open）。
+            best.LlmAdjudicationFailed = true;
             best.SelectionSummary = AppendReason(
                 best.SelectionSummary,
                 "LLM 失败率过高，已触发熔断，灰区行转人工确认");

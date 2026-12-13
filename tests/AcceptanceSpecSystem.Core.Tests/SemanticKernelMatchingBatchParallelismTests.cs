@@ -420,6 +420,48 @@ public class SemanticKernelMatchingBatchParallelismTests
             item.SelectionSummary.Contains("LLM 失败率过高，已触发熔断"));
     }
 
+    [Fact]
+    public async Task BatchMatchAsync_WhenCircuitIsOpen_ShouldNotAutoApplyByStrongEmbeddingAlone()
+    {
+        var sources = Enumerable.Range(1, 5)
+            .Select(index => new MatchSource { Project = $"项目{index}", Specification = $"源规格{index}" })
+            .ToList();
+        var candidates = sources
+            .Select((source, index) => new MatchCandidate
+            {
+                SpecId = index + 50,
+                Project = source.Project,
+                Specification = $"候选规格{index + 1}",
+                Embedding = [1f]
+            })
+            .ToList();
+        var service = new SemanticKernelMatchingService(
+            new StableEmbeddingService(),
+            NullLogger<SemanticKernelMatchingService>.Instance,
+            llmEquivalenceAdjudicationService: new AlwaysFailingLlmEquivalenceService());
+
+        var result = await service.BatchMatchAsync(
+            sources,
+            candidates,
+            new MatchingConfig
+            {
+                MinScoreThreshold = 0,
+                RecallTopK = 1,
+                HighConfidenceThreshold = 1.01,
+                EmbeddingSemanticAutoApplyThreshold = 0.5,
+                LlmParallelism = 1,
+                LlmRetryCount = 0,
+                LlmCircuitBreakFailures = 2,
+                EnableDeterministicAutoApply = false,
+                EnableLlmEquivalenceAdjudication = true,
+                LlmMaxCallsPerBatch = 10
+            });
+
+        // LLM 持续失败并熔断后，后续行没有被 LLM 实际裁决，不能凭强 Embedding 单方面自动填充。
+        result.Results.Should().HaveCount(5);
+        result.Results.Should().OnlyContain(item => item.Decision == MatchDecision.ManualReview);
+    }
+
     private sealed class RecordingProgress : IProgress<BatchMatchProgress>
     {
         public List<BatchMatchProgress> Events { get; } = [];

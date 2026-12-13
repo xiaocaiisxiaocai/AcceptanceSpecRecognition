@@ -103,6 +103,19 @@ public class MatchEvidenceBuilderTests
     }
 
     [Fact]
+    public void Build_WhenOneIdentifierMatchesButAnotherDiffers_ShouldStillReportIdentifierConflict()
+    {
+        var evidence = _builder.Build(
+            new MatchSource { Project = "电机 ABC-100", Specification = "配套驱动器 XYZ-200" },
+            new MatchCandidate { SpecId = 5, Project = "电机 ABC-100", Specification = "配套驱动器 QRS-300" });
+
+        evidence.Issues.Should().Contain(issue =>
+            issue.Code == "identifier_conflict" &&
+            issue.SourceValue == "XYZ-200" &&
+            issue.CandidateValue == "QRS-300");
+    }
+
+    [Fact]
     public void Build_WhenDifferentEntitySurfacesWithoutAliasRules_ShouldKeepEntityEvidenceEmpty()
     {
         var evidence = _builder.Build(
