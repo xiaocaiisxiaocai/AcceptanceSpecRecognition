@@ -450,11 +450,21 @@ public sealed class AcceptanceSpecCleanupAppService : IAcceptanceSpecCleanupAppS
         }
         catch (Exception ex)
         {
-            scan.Status = AcceptanceSpecCleanupScanStatus.Failed;
-            scan.CompletedAtUtc = UtcNow();
-            scan.ErrorMessage = "扫描失败，请重新发起";
-            await _db.SaveChangesAsync(CancellationToken.None);
             _logger.LogError(ex, "验收规格清理扫描失败: {ScanId}", scan.Id);
+            // 失败的 SaveChanges 会把已 Add 的明细留在 ChangeTracker 里，直接再次保存会重复插入并再次失败，
+            // 导致扫描永远停在 Running。先清空跟踪器，再重新加载扫描行写入 Failed。
+            var scanId = scan.Id;
+            _db.ChangeTracker.Clear();
+            var failedScan = await _db.AcceptanceSpecCleanupScans
+                .FirstOrDefaultAsync(item => item.Id == scanId, CancellationToken.None);
+            if (failedScan is not null)
+            {
+                failedScan.Status = AcceptanceSpecCleanupScanStatus.Failed;
+                failedScan.CompletedAtUtc = UtcNow();
+                failedScan.ErrorMessage = "扫描失败，请重新发起";
+                await _db.SaveChangesAsync(CancellationToken.None);
+            }
+
             return true;
         }
     }

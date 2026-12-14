@@ -156,14 +156,16 @@ public sealed class MachineModelAppService
         if (model == null)
             return false;
 
-        var specCount = await _unitOfWork.AcceptanceSpecs.CountAsync(
-            spec => spec.MachineModelId == id,
-            cancellationToken);
+        // 计数必须包含"隔离区"规格（全局过滤器会隐藏它们），否则外键拒绝时会给出误导性提示。
+        var specCount = await _unitOfWork.AcceptanceSpecs
+            .Query()
+            .IgnoreQueryFilters()
+            .CountAsync(spec => spec.MachineModelId == id, cancellationToken);
         if (specCount > 0)
         {
             throw new ApplicationServiceException(
                 409,
-                $"该机型下还有 {specCount} 条关联验收规格，无法删除，请先清理关联数据");
+                $"该机型下还有 {specCount} 条关联验收规格（含隔离区），无法删除，请先清理关联数据");
         }
 
         _unitOfWork.MachineModels.Remove(model);
@@ -202,6 +204,7 @@ public sealed class MachineModelAppService
             var modelById = models.ToDictionary(model => model.Id);
             var referenceCountById = await _unitOfWork.AcceptanceSpecs
                 .Query()
+                .IgnoreQueryFilters()
                 .Where(spec =>
                     spec.MachineModelId.HasValue &&
                     normalizedIds.Contains(spec.MachineModelId.Value))

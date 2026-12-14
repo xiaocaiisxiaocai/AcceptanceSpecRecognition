@@ -75,7 +75,7 @@ public interface IEmbeddingCacheRepository : IRepository<EmbeddingCache>
     /// </summary>
     /// <param name="beforeTime">过期时间阈值</param>
     /// <returns>删除的记录数</returns>
-    Task<int> DeleteExpiredAsync(DateTime beforeTime);
+    Task<int> DeleteExpiredAsync(DateTime beforeTime, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// 删除指定模型版本的缓存（用于模型升级时批量失效）

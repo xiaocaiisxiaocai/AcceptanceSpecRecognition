@@ -248,19 +248,30 @@ public static class ApiServiceCollectionExtensions
         services.AddScoped<ITextPreprocessingPipeline, MinimalTextPreprocessingPipeline>();
 
         // ── 后台服务 ──
-        services.AddHostedService<AuditLogCleanupService>();
-        services.AddHostedService<ExecutionHistoryCleanupService>();
-        services.AddHostedService<AuthRefreshSessionCleanupService>();
-        services.AddHostedService<EmbeddingCacheCleanupService>();
-        services.AddHostedService<EmbeddingCacheWarmupService>();
-        services.AddHostedService<DatabaseBackupService>();
-        services.AddHostedService<BatchReplyCleanupHostedService>();
-        services.AddHostedService<MatchingFileMutationRecoveryHostedService>();
-        services.AddHostedService<OrphanFileInspectionHostedService>();
-        services.AddHostedService<WordFileDeletionCleanupHostedService>();
-        services.AddHostedService<FileCompareTemporaryCleanupHostedService>();
-        services.AddHostedService<AcceptanceSpecCleanupHostedService>();
+        services.AddMigrationGatedHostedService<AuditLogCleanupService>();
+        services.AddMigrationGatedHostedService<ExecutionHistoryCleanupService>();
+        services.AddMigrationGatedHostedService<AuthRefreshSessionCleanupService>();
+        services.AddMigrationGatedHostedService<EmbeddingCacheCleanupService>();
+        services.AddMigrationGatedHostedService<EmbeddingCacheWarmupService>();
+        services.AddMigrationGatedHostedService<DatabaseBackupService>();
+        services.AddMigrationGatedHostedService<BatchReplyCleanupHostedService>();
+        services.AddMigrationGatedHostedService<MatchingFileMutationRecoveryHostedService>();
+        services.AddMigrationGatedHostedService<OrphanFileInspectionHostedService>();
+        services.AddMigrationGatedHostedService<WordFileDeletionCleanupHostedService>();
+        services.AddMigrationGatedHostedService<FileCompareTemporaryCleanupHostedService>();
+        services.AddMigrationGatedHostedService<AcceptanceSpecCleanupHostedService>();
 
+        return services;
+    }
+
+    /// <summary>
+    /// 注册依赖数据库 schema 的后台服务：迁移被阻塞时不启动（见 <see cref="MigrationGatedHostedService{T}"/>）。
+    /// </summary>
+    private static IServiceCollection AddMigrationGatedHostedService<THostedService>(
+        this IServiceCollection services)
+        where THostedService : class, IHostedService
+    {
+        services.AddSingleton<IHostedService, MigrationGatedHostedService<THostedService>>();
         return services;
     }
 

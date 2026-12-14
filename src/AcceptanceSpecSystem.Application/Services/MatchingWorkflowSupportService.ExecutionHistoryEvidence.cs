@@ -43,16 +43,8 @@ public sealed partial class MatchingWorkflowSupportService
         MatchResult? matchResult,
         MatchingConfig executionConfig)
     {
-        if (matchResult?.MatchedSpecId == null)
-        {
-            return "none";
-        }
-
-        if (matchResult.Score >= executionConfig.HighConfidenceThreshold)
-        {
-            return "high";
-        }
-
-        return matchResult.Score >= executionConfig.MinScoreThreshold ? "medium" : "low";
+        // 与预览共用同一口径（含 Reject/ManualReview 封顶、LLM 等价自动通过），
+        // 否则执行历史回放与 SmartFillInsightReport 的置信度统计会失真。
+        return GetConfidenceLevel(matchResult, executionConfig.HighConfidenceThreshold);
     }
 }
