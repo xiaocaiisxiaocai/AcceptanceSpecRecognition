@@ -81,7 +81,15 @@ public sealed class MySqlDumpDatabaseBackupExecutor : IDatabaseBackupExecutor
                 processResult = await _processRunner.RunAsync(startInfo, gzipStream, cancellationToken);
             }
 
-            if (processResult.ExitCode != 0 || !string.IsNullOrWhiteSpace(processResult.StandardError))
+            // 退出码非 0 一律失败；退出码为 0 时，仅"Warning"行（如 GTID 开启时单库备份必出的 partial dump 警告）
+            // 视为可接受并记录，其余任何 stderr 输出（Error 等）仍按失败处理，保持 fail-closed。
+            var blockingError = ExtractBlockingStandardError(processResult.StandardError, out var warnings);
+            if (!string.IsNullOrEmpty(warnings))
+            {
+                _logger.LogWarning("mysqldump 输出警告（退出码 {ExitCode}）：{Warnings}", processResult.ExitCode, warnings);
+            }
+
+            if (processResult.ExitCode != 0 || blockingError.Length > 0)
             {
                 throw new InvalidOperationException(
                     string.IsNullOrWhiteSpace(processResult.StandardError)
@@ -153,6 +161,39 @@ public sealed class MySqlDumpDatabaseBackupExecutor : IDatabaseBackupExecutor
         {
             TryDeleteFile(file.FullName);
         }
+    }
+
+    /// <summary>
+    /// 把 stderr 拆成"可接受的警告行"与"阻断性输出"，返回后者；警告行通过 <paramref name="warnings"/> 返回。
+    /// </summary>
+    internal static string ExtractBlockingStandardError(string? standardError, out string warnings)
+    {
+        var blocking = new List<string>();
+        var warningLines = new List<string>();
+        foreach (var raw in (standardError ?? string.Empty).Split('\n'))
+        {
+            var line = raw.Trim();
+            if (line.Length == 0)
+            {
+                continue;
+            }
+
+            var normalized = line.StartsWith("mysqldump:", StringComparison.OrdinalIgnoreCase)
+                ? line["mysqldump:".Length..].TrimStart()
+                : line;
+            if (normalized.StartsWith("Warning:", StringComparison.OrdinalIgnoreCase)
+                || normalized.StartsWith("[Warning]", StringComparison.OrdinalIgnoreCase))
+            {
+                warningLines.Add(line);
+            }
+            else
+            {
+                blocking.Add(line);
+            }
+        }
+
+        warnings = string.Join(Environment.NewLine, warningLines);
+        return string.Join(Environment.NewLine, blocking);
     }
 
     private static string SanitizeFileName(string value)

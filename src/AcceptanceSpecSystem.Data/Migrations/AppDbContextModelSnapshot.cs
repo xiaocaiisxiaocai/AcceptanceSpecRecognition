@@ -333,8 +333,7 @@ namespace AcceptanceSpecSystem.Data.Migrations
                     MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<long>("Id"));
 
                     b.Property<string>("Acceptance")
-                        .HasMaxLength(4000)
-                        .HasColumnType("varchar(4000)");
+                        .HasColumnType("longtext");
 
                     b.Property<int>("AcceptanceSpecId")
                         .HasColumnType("int");
@@ -367,16 +366,14 @@ namespace AcceptanceSpecSystem.Data.Migrations
                         .HasColumnType("varchar(500)");
 
                     b.Property<string>("Remark")
-                        .HasMaxLength(2000)
-                        .HasColumnType("varchar(2000)");
+                        .HasColumnType("longtext");
 
                     b.Property<long?>("RestoredFromVersion")
                         .HasColumnType("bigint");
 
                     b.Property<string>("Specification")
                         .IsRequired()
-                        .HasMaxLength(4000)
-                        .HasColumnType("varchar(4000)");
+                        .HasColumnType("longtext");
 
                     b.Property<long>("Version")
                         .HasColumnType("bigint");

@@ -513,12 +513,16 @@ test("批量预览 Tab 应维护本地可切换状态，而不是把只读 compu
 
   assert.match(
     previewTabsSource,
-    /import\s+\{\s*computed,\s*ref,\s*watch\s*\}\s+from "vue";/
+    /import\s+\{\s*computed,\s*onBeforeUnmount,\s*ref,\s*watch\s*\}\s+from "vue";/
   );
   assert.match(previewTabsSource, /const activeTab = ref\(/);
   assert.match(
     previewTabsSource,
-    /watch\(\s*\(\)\s*=>\s*props\.results,\s*results =>[\s\S]*activeTab\.value/
+    /const reconcileResults = \(results: BatchTablePreviewResult\[\]\) => \{[\s\S]*activeTab\.value/
+  );
+  assert.match(
+    previewTabsSource,
+    /watch\(\s*\(\)\s*=>\s*props\.results,\s*\(results, previous\) =>[\s\S]*reconcileResults\(/
   );
   assert.doesNotMatch(previewTabsSource, /const activeTab = computed\(/);
 });

@@ -350,9 +350,11 @@ public class AppDbContext : DbContext
             entity.HasQueryFilter(e =>
                 e.AcceptanceSpec.CleanupStatus == AcceptanceSpecCleanupStatus.Active);
             entity.Property(e => e.Project).IsRequired().HasMaxLength(500);
-            entity.Property(e => e.Specification).IsRequired().HasMaxLength(4000);
-            entity.Property(e => e.Acceptance).HasMaxLength(4000);
-            entity.Property(e => e.Remark).HasMaxLength(2000);
+            // 快照内容列与主表 AcceptanceSpecs 的 longtext 保持一致：主表无长度上限，
+            // 若快照列设上限，超长内容在新增/修改时写快照会失败甚至整条保存回滚。
+            entity.Property(e => e.Specification).IsRequired().HasColumnType("longtext");
+            entity.Property(e => e.Acceptance).HasColumnType("longtext");
+            entity.Property(e => e.Remark).HasColumnType("longtext");
             entity.Property(e => e.ChangedByNameSnapshot).HasMaxLength(100);
             entity.Property(e => e.ChangeSource).IsRequired().HasMaxLength(40);
             entity.Property(e => e.ChangeReason).HasMaxLength(500);

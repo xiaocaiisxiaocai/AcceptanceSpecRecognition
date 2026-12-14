@@ -228,6 +228,17 @@ const validationIssues = computed(() =>
   validateSmartStructureExcelRegionDrafts(drafts.value, bounds.value)
 );
 
+/**
+ * 对外汇报的阻断信息：结构校验错误优先；其次，表头仍在读取（防抖或请求中）时，
+ * 草稿里的 source.headers 还是旧起始行的文字，此刻确认会把旧表头当作学习到的列名提交，所以暂时阻断。
+ * 读取失败不阻断（已有行内错误提示），避免文件预览异常时用户无法继续。
+ */
+const blockingValidationError = computed(
+  () =>
+    firstValidationError.value ||
+    (Object.values(headerLoading).some(Boolean) ? "表头读取中，请稍候" : "")
+);
+
 const firstValidationError = computed(() =>
   resolveSmartStructureExcelBlockingValidationError(
     drafts.value,
@@ -236,7 +247,7 @@ const firstValidationError = computed(() =>
   )
 );
 
-watch(firstValidationError, error => emit("validation-change", error), {
+watch(blockingValidationError, error => emit("validation-change", error), {
   immediate: true
 });
 
