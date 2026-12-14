@@ -71,9 +71,13 @@ public sealed partial class MatchingWorkflowSupportService
         }
     }
 
-    private async Task PersistExcelExecutionAsync(WordFile wordFile, byte[] updatedContent, CancellationToken cancellationToken = default)
+    private async Task PersistExcelExecutionAsync(
+        WordFile wordFile,
+        byte[] updatedContent,
+        byte[] originalContent,
+        CancellationToken cancellationToken = default)
     {
-        var originalContent = await ReadSourceFileContentAsync(wordFile, cancellationToken);
+        // originalContent 复用调用方已捕获的回滚快照，避免再整份读一遍源文件（峰值内存少一份副本）。
         var filePersisted = false;
 
         try

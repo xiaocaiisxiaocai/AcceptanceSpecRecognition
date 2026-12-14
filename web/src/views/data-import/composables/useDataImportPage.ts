@@ -576,13 +576,18 @@ export function useDataImportPage(
         Math.max(1, cfg.tableInfo?.columnCount ?? 1)
       );
       return await loadBoundedFullTablePreview({
-        loadWindow: ({ rowOffset, previewRows: windowRows }) =>
+        loadWindow: ({
+          rowOffset,
+          previewRows: windowRows,
+          columnOffset,
+          previewColumns: windowColumns
+        }) =>
           readResponse({
             ...options,
             previewRows: windowRows,
             rowOffset,
-            columnOffset: 0,
-            previewColumns
+            columnOffset: columnOffset ?? 0,
+            previewColumns: windowColumns ?? previewColumns
           })
       });
     };

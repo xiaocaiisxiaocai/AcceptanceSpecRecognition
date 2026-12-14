@@ -26,6 +26,9 @@ public interface IFileStorageService
     /// </summary>
     Task<string> SaveFilledWordAsync(string originalFileName, byte[] content, CancellationToken cancellationToken = default);
 
+    /// <summary>以流的方式保存填充结果（如大体积 ZIP），避免在内存中再复制一份完整字节数组。</summary>
+    Task<string> SaveFilledWordAsync(string originalFileName, Stream content, CancellationToken cancellationToken = default);
+
     /// <summary>
     /// 保存智能填充执行历史完整回放归档，返回相对路径
     /// </summary>

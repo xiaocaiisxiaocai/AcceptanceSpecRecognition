@@ -291,12 +291,34 @@ public sealed class UploadedDocumentSnapshotService :
         return parser;
     }
 
-    private static string BuildContentKey(WordFile wordFile)
+    private string BuildContentKey(WordFile wordFile)
     {
         var contentIdentity = !string.IsNullOrWhiteSpace(wordFile.FileHash)
             ? $"hash:{wordFile.FileHash.Trim()}"
             : $"path:{wordFile.FilePath?.Trim().Replace('\\', '/')}";
-        return $"{wordFile.Id}:{contentIdentity}:{(int)wordFile.FileType}";
+        return $"{wordFile.Id}:{contentIdentity}:{(int)wordFile.FileType}{BuildPhysicalFileStamp(wordFile)}";
+    }
+
+    /// <summary>
+    /// 物理文件的长度与修改时间戳。多实例共享存储时，另一实例写回源文件但尚未提交新 hash（或失败后恢复）的窗口内，
+    /// 仅靠 hash 做键会让本实例把"被写过的内容"缓存在旧 hash 下并长期命中；加入戳后文件一变键即变。
+    /// </summary>
+    private string BuildPhysicalFileStamp(WordFile wordFile)
+    {
+        if (string.IsNullOrWhiteSpace(wordFile.FilePath))
+        {
+            return string.Empty;
+        }
+
+        try
+        {
+            var info = new FileInfo(_documentPathResolver.ResolveAbsolutePath(wordFile.FilePath));
+            return info.Exists ? $":{info.Length}:{info.LastWriteTimeUtc.Ticks}" : string.Empty;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ApplicationServiceException)
+        {
+            return string.Empty;
+        }
     }
 
     private long GetInvalidationVersion(int fileId) =>

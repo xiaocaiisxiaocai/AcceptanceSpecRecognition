@@ -411,6 +411,9 @@ public sealed class BatchReplySessionService
         int companyId)
     {
         await using var sessionLock = await _coordinator.AcquireSessionAsync(sessionId, cancellationToken);
+        // 多实例下另一实例可能已在同一把锁内更新了 manifest；本进程缓存里的对象是陈旧快照，
+        // 在其基础上覆盖写会丢失对方追加的目标文件并留下孤儿文件。拿到锁后必须丢弃缓存、从 manifest 重新加载。
+        _memoryCache.Remove(BuildSessionCacheKey(sessionId));
         var session = GetSession(userId, companyId, sessionId);
         if (session == null)
         {

@@ -6,6 +6,34 @@ export const DATA_IMPORT_PREVIEW_WINDOW_COLUMNS = 100;
 export type DataImportPreviewWindowRequest = {
   rowOffset: number;
   previewRows: number;
+  /** 仅在表格列数超过单窗口上限、需要追加列窗口时出现；首个列窗口不带这两个字段。 */
+  columnOffset?: number;
+  previewColumns?: number;
+};
+
+/** 把同一行区间的多个列窗口按列顺序横向拼接成一个窗口。 */
+const mergeColumnWindows = (windows: TableData[]): TableData => {
+  const [first, ...rest] = windows;
+  if (rest.length === 0) return first;
+  const columnCount = windows.reduce(
+    (sum, window) => sum + window.headers.length,
+    0
+  );
+  return {
+    ...first,
+    headers: windows.flatMap(window => window.headers),
+    rows: first.rows.map((row, rowIndex) =>
+      windows.flatMap(window => window.rows[rowIndex] ?? [])
+    ),
+    ...(first.structuredRows
+      ? {
+          structuredRows: first.structuredRows.map((row, rowIndex) =>
+            windows.flatMap(window => window.structuredRows?.[rowIndex] ?? [])
+          )
+        }
+      : {}),
+    columnCount
+  };
 };
 
 /**
@@ -28,7 +56,31 @@ export const loadBoundedFullTablePreview = async ({
   let totalRows: number | undefined;
 
   do {
-    const window = await loadWindow({ rowOffset, previewRows: pageSize });
+    let window = await loadWindow({ rowOffset, previewRows: pageSize });
+    // 服务端单个窗口最多返回 DATA_IMPORT_PREVIEW_WINDOW_COLUMNS 列；更宽的表继续按列窗口追加，
+    // 保证映射到靠后列（>100）的内容也能完整预览，而不是被静默截断。
+    const totalColumns = window.totalColumns ?? window.columnCount;
+    if (window.rows.length > 0 && totalColumns > window.headers.length) {
+      const columnWindows = [window];
+      let columnOffset = window.headers.length;
+      while (columnOffset < totalColumns) {
+        const next = await loadWindow({
+          rowOffset,
+          previewRows: pageSize,
+          columnOffset,
+          previewColumns: Math.min(
+            DATA_IMPORT_PREVIEW_WINDOW_COLUMNS,
+            totalColumns - columnOffset
+          )
+        });
+        if (next.headers.length === 0) {
+          throw new Error("完整预览列分页未返回剩余列，请重试");
+        }
+        columnWindows.push(next);
+        columnOffset += next.headers.length;
+      }
+      window = mergeColumnWindows(columnWindows);
+    }
     const resolvedTotalRows = Math.max(0, window.totalRows);
     if (totalRows == null) totalRows = resolvedTotalRows;
     else totalRows = Math.min(totalRows, resolvedTotalRows);

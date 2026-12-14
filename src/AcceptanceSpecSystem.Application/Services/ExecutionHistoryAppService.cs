@@ -144,6 +144,38 @@ public sealed class ExecutionHistoryAppService : IExecutionHistoryAppService
             }
         }
 
+        try
+        {
+            await PersistEntityAsync(owner, draft, detail, detailJson, cancellationToken, saveImmediately);
+        }
+        catch when (fullArchiveRelativePath != null)
+        {
+            // 记录写库失败时，已落盘的回放归档不会被任何记录引用，立即回收避免重试产生无主文件。
+            await TryDeleteArchiveAsync(fullArchiveRelativePath);
+            throw;
+        }
+    }
+
+    private async Task TryDeleteArchiveAsync(string relativePath)
+    {
+        try
+        {
+            await _fileStorage.DeleteIfExistsAsync(relativePath, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "回放归档回收失败，留待孤儿文件巡检: {RelativePath}", relativePath);
+        }
+    }
+
+    private async Task PersistEntityAsync(
+        (int UserId, int CompanyId) owner,
+        ExecutionHistoryDraft draft,
+        ExecutionHistoryDetailDto detail,
+        string detailJson,
+        CancellationToken cancellationToken,
+        bool saveImmediately)
+    {
         var entity = await _unitOfWork.ExecutionHistoryRecords.GetOwnedByTaskIdAsync(
             draft.TaskId,
             owner.CompanyId,
