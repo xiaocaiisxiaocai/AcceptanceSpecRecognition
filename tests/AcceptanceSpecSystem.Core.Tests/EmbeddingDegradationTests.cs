@@ -147,6 +147,73 @@ public class EmbeddingDegradationTests
         }
     }
 
+    [Fact]
+    public async Task GenerateEmbeddingsAsync_WhenPrimaryFails_ShouldNotFailOverToDifferentModel()
+    {
+        var service = new SemanticKernelEmbeddingService(
+            new TwoServiceSelector(primaryModel: "model-a", fallbackModel: "model-b"),
+            new PrimaryFailsFactory(),
+            NullLogger<SemanticKernelEmbeddingService>.Instance);
+
+        // 备用服务模型不同，向量不可与主模型混用；必须直接失败而不是静默换模型。
+        var act = async () => await service.GenerateEmbeddingsAsync(["项目A\n规格A"]);
+
+        await act.Should().ThrowAsync<AiServiceUnavailableException>();
+    }
+
+    [Fact]
+    public async Task GenerateEmbeddingsAsync_WhenPrimaryFails_ShouldFailOverToSameModel()
+    {
+        var service = new SemanticKernelEmbeddingService(
+            new TwoServiceSelector(primaryModel: "model-a", fallbackModel: "MODEL-A "),
+            new PrimaryFailsFactory(),
+            NullLogger<SemanticKernelEmbeddingService>.Instance);
+
+        var result = await service.GenerateEmbeddingsAsync(["项目A\n规格A"]);
+
+        result.Should().ContainSingle().Which.Should().Equal(0.1f, 0.2f);
+    }
+
+    private sealed class TwoServiceSelector(string primaryModel, string fallbackModel) : IAiServiceSelector
+    {
+        public Task<IReadOnlyList<AiServiceConfigModel>> GetCandidatesAsync(
+            AiServicePurpose purpose,
+            int? preferredId = null,
+            CancellationToken cancellationToken = default)
+        {
+            IReadOnlyList<AiServiceConfigModel> result =
+            [
+                new AiServiceConfigModel
+                {
+                    Id = 1,
+                    Name = "primary",
+                    ServiceType = AiServiceType.OpenAI,
+                    Purpose = AiServicePurpose.Embedding,
+                    EmbeddingModel = primaryModel
+                },
+                new AiServiceConfigModel
+                {
+                    Id = 2,
+                    Name = "fallback",
+                    ServiceType = AiServiceType.OpenAI,
+                    Purpose = AiServicePurpose.Embedding,
+                    EmbeddingModel = fallbackModel
+                }
+            ];
+            return Task.FromResult(result);
+        }
+    }
+
+    private sealed class PrimaryFailsFactory : ISemanticKernelServiceFactory
+    {
+        public IChatCompletionService CreateChatCompletionService(AiServiceConfigModel config) => throw new NotSupportedException();
+
+        public IEmbeddingGenerator<string, Embedding<float>> CreateEmbeddingGenerator(AiServiceConfigModel config) =>
+            config.Id == 1
+                ? new ThrowingEmbeddingGenerator()
+                : new FixedEmbeddingGenerator([0.1f, 0.2f]);
+    }
+
     private sealed class StaticAiServiceSelector : IAiServiceSelector
     {
         public Task<IReadOnlyList<AiServiceConfigModel>> GetCandidatesAsync(

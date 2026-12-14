@@ -31,6 +31,36 @@ public class SemanticKernelEmbeddingService : IEmbeddingService
 
     public bool IsAvailable => true;
 
+    /// <summary>
+    /// 取候选服务并只保留与首选服务同一 Embedding 模型的备用项。
+    /// 向量缓存与相似度比较都以首选模型名为准，跨模型故障切换会产出维度/语义不同的向量，
+    /// 并被错误地以首选模型名持久化，导致此后相似度恒为 0 或静默失真。
+    /// </summary>
+    private async Task<IReadOnlyList<AiServiceConfigModel>> GetSameModelCandidatesAsync(
+        int? serviceId,
+        CancellationToken cancellationToken)
+    {
+        var candidates = await _selector.GetCandidatesAsync(AiServicePurpose.Embedding, serviceId, cancellationToken);
+        if (candidates.Count <= 1)
+            return candidates;
+
+        var primaryModel = candidates[0].EmbeddingModel?.Trim();
+        var sameModel = candidates
+            .Where(candidate => string.Equals(
+                candidate.EmbeddingModel?.Trim(),
+                primaryModel,
+                StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        if (sameModel.Count < candidates.Count)
+        {
+            _logger.LogWarning(
+                "已忽略 {Count} 个 Embedding 模型与首选服务不一致的备用服务，避免跨模型向量混用",
+                candidates.Count - sameModel.Count);
+        }
+
+        return sameModel;
+    }
+
     public async Task<float[]> GenerateEmbeddingAsync(string text, int? serviceId = null, CancellationToken cancellationToken = default)
     {
         var result = await GenerateEmbeddingInternalAsync(text, serviceId, cancellationToken);
@@ -43,7 +73,7 @@ public class SemanticKernelEmbeddingService : IEmbeddingService
         if (textList.Count == 0)
             return [];
 
-        var candidates = await _selector.GetCandidatesAsync(AiServicePurpose.Embedding, serviceId, cancellationToken);
+        var candidates = await GetSameModelCandidatesAsync(serviceId, cancellationToken);
         if (candidates.Count == 0)
             throw new AiServiceUnavailableException("Embedding 服务不可用");
 
@@ -177,7 +207,7 @@ public class SemanticKernelEmbeddingService : IEmbeddingService
 
     private async Task<float[]> GenerateEmbeddingInternalAsync(string text, int? serviceId, CancellationToken cancellationToken)
     {
-        var candidates = await _selector.GetCandidatesAsync(AiServicePurpose.Embedding, serviceId, cancellationToken);
+        var candidates = await GetSameModelCandidatesAsync(serviceId, cancellationToken);
         if (candidates.Count == 0)
             throw new AiServiceUnavailableException("Embedding 服务不可用");
 

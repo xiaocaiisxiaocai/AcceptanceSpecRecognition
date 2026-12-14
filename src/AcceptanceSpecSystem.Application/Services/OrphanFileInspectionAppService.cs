@@ -380,6 +380,8 @@ public sealed class OrphanFileInspectionAppService : IOrphanFileInspectionAppSer
 
 public sealed class OrphanDatabaseReferenceQuery(IUnitOfWork unitOfWork) : IOrphanDatabaseReferenceQuery
 {
+    private const int PayloadBatchSize = 50;
+
     public async Task<OrphanReferenceSnapshot> ReadReferencesAsync(CancellationToken cancellationToken)
     {
         var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -392,30 +394,58 @@ public sealed class OrphanDatabaseReferenceQuery(IUnitOfWork unitOfWork) : IOrph
             .ToListAsync(cancellationToken);
         AddPaths(paths, wordFilePaths);
 
-        var matchingPayloads = await unitOfWork.MatchingFillTasks.Query()
-            .Where(task => task.PayloadJson != string.Empty)
-            .Select(task => task.PayloadJson)
-            .ToListAsync(cancellationToken);
-        foreach (var payload in matchingPayloads)
+        // 任务 payload 与执行记录 DetailJson 可能很大（智能填充明细可达数 MB），
+        // 一次性 ToList 会产生 GB 级 LOH 分配；这里按 Id 游标分批读取，内存占用只与批大小有关。
+        var lastTaskId = 0;
+        while (true)
         {
-            if (!TryAddJsonPath(payload, "downloadArtifactRelativePath", paths))
+            var batch = await unitOfWork.MatchingFillTasks.Query()
+                .Where(task => task.Id > lastTaskId && task.PayloadJson != string.Empty)
+                .OrderBy(task => task.Id)
+                .Select(task => new { task.Id, Payload = task.PayloadJson })
+                .Take(PayloadBatchSize)
+                .ToListAsync(cancellationToken);
+            if (batch.Count == 0)
             {
-                failures++;
-                incompleteNamespaces.Add(OrphanFilePathRules.FilledFilesNamespace);
+                break;
             }
+
+            foreach (var item in batch)
+            {
+                if (!TryAddJsonPath(item.Payload, "downloadArtifactRelativePath", paths))
+                {
+                    failures++;
+                    incompleteNamespaces.Add(OrphanFilePathRules.FilledFilesNamespace);
+                }
+            }
+
+            lastTaskId = batch[^1].Id;
         }
 
-        var historyPayloads = await unitOfWork.ExecutionHistoryRecords.Query()
-            .Where(record => record.DetailJson != string.Empty)
-            .Select(record => record.DetailJson)
-            .ToListAsync(cancellationToken);
-        foreach (var payload in historyPayloads)
+        var lastHistoryId = 0;
+        while (true)
         {
-            if (!TryAddJsonPath(payload, "fullArchiveRelativePath", paths))
+            var batch = await unitOfWork.ExecutionHistoryRecords.Query()
+                .Where(record => record.Id > lastHistoryId && record.DetailJson != string.Empty)
+                .OrderBy(record => record.Id)
+                .Select(record => new { record.Id, Payload = record.DetailJson })
+                .Take(PayloadBatchSize)
+                .ToListAsync(cancellationToken);
+            if (batch.Count == 0)
             {
-                failures++;
-                incompleteNamespaces.Add(OrphanFilePathRules.ExecutionHistoryNamespace);
+                break;
             }
+
+            foreach (var item in batch)
+            {
+                if (!TryAddJsonPath(item.Payload, "fullArchiveRelativePath", paths))
+                {
+                    failures++;
+                    incompleteNamespaces.Add(OrphanFilePathRules.ExecutionHistoryNamespace);
+                }
+            }
+
+            lastHistoryId = batch[^1].Id;
         }
 
         var resultArchivePaths = await unitOfWork.ExecutionHistoryRecords.Query()

@@ -105,8 +105,13 @@ public sealed class AcceptanceSpecCleanupAppService : IAcceptanceSpecCleanupAppS
     {
         await RequireOwnedScanAsync(scope, scanId, cancellationToken);
         (page, pageSize) = NormalizePage(page, pageSize);
+        // 扫描结果会实时读取规格正文：必须再次套用调用者"当前"的数据范围，
+        // 否则权限被收回/调整后，发起人仍能读到原范围内规格的当前内容。
+        var visibleSpecIds = BuildActiveScopeQuery(scope).Select(spec => spec.Id);
         var query = _db.AcceptanceSpecCleanupScanItems.AsNoTracking()
-            .Where(item => item.ScanId == scanId && item.Category == category);
+            .Where(item => item.ScanId == scanId &&
+                           item.Category == category &&
+                           visibleSpecIds.Contains(item.AcceptanceSpecId));
         var total = await query.CountAsync(cancellationToken);
         var items = await query.OrderBy(item => item.Id)
             .Skip((page - 1) * pageSize)
