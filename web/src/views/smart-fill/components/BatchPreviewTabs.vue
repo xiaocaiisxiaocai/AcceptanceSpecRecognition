@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import MatchPreviewTable from "./MatchPreviewTable.vue";
 import type { BatchTablePreviewResult, MatchPreviewItem } from "@/api/matching";
 import { collectSmartFillBackfillCandidates } from "../smartFillBackfill.helpers";
@@ -117,26 +117,66 @@ const buildDefaultSelections = (
     }));
 };
 
+const RECONCILE_THROTTLE_MS = 80;
+let reconcileTimer: ReturnType<typeof setTimeout> | null = null;
+let reconcileDirty = false;
+
+const reconcileResults = (results: BatchTablePreviewResult[]) => {
+  if (results.length === 0) {
+    selectionCache.clear();
+    activeTab.value = "0";
+    return;
+  }
+
+  reconcileBatchPreviewSelectionCache(results, selectionCache);
+
+  const hasActiveTab = results.some(
+    result => String(result.tableIndex) === activeTab.value
+  );
+  if (!hasActiveTab) {
+    activeTab.value = String(results[0].tableIndex);
+  }
+};
+
+/**
+ * 流式 LLM 复核会原地修改 item 字段（reconcile 依赖这些字段，不能只看引用/长度），
+ * 因此仍深度监听；但每个 SSE 事件都全量对账代价过高，这里对"原地变更"做尾部合并节流，
+ * 而 results 引用被整体替换（新预览、清空）时立即对账，保证选择缓存不落后。
+ */
 watch(
   () => props.results,
-  results => {
-    if (results.length === 0) {
-      selectionCache.clear();
-      activeTab.value = "0";
+  (results, previous) => {
+    if (results !== previous) {
+      if (reconcileTimer) {
+        clearTimeout(reconcileTimer);
+        reconcileTimer = null;
+      }
+      reconcileDirty = false;
+      reconcileResults(results);
       return;
     }
 
-    reconcileBatchPreviewSelectionCache(results, selectionCache);
-
-    const hasActiveTab = results.some(
-      result => String(result.tableIndex) === activeTab.value
-    );
-    if (!hasActiveTab) {
-      activeTab.value = String(results[0].tableIndex);
+    reconcileDirty = true;
+    if (reconcileTimer) {
+      return;
     }
+    reconcileTimer = setTimeout(() => {
+      reconcileTimer = null;
+      if (reconcileDirty) {
+        reconcileDirty = false;
+        reconcileResults(props.results);
+      }
+    }, RECONCILE_THROTTLE_MS);
   },
   { deep: true, immediate: true }
 );
+
+onBeforeUnmount(() => {
+  if (reconcileTimer) {
+    clearTimeout(reconcileTimer);
+    reconcileTimer = null;
+  }
+});
 
 watch(
   () => props.loading,

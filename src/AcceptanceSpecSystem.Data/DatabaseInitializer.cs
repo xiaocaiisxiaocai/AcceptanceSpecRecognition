@@ -75,7 +75,9 @@ public static class DatabaseInitializer
         "20260806065524_AddAcceptanceSpecReferenceHistory",
         "20260811033921_AddAcceptanceSpecContentVersionHistory",
         "20260811064828_AddAcceptanceSpecCleanupScanner",
-        "20260811093630_AddSmartFillResultArchive"
+        "20260811093630_AddSmartFillResultArchive",
+        // 仅把快照文本列放宽为 longtext，不丢数据
+        "20261214083000_WidenContentVersionTextColumns"
     };
 
     /// <summary>

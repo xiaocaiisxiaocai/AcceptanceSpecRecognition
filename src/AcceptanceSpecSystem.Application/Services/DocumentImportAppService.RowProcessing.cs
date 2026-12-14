@@ -114,18 +114,6 @@ public sealed partial class DocumentImportAppService
                 normalizedSpecification,
                 normalizedAcceptance,
                 normalizedRemark);
-            if (await TryApplyPendingDecisionAsync(
-                    context,
-                    row,
-                    diffKey,
-                    MatchTypeConflict,
-                    projectConflict,
-                    null,
-                    cancellationToken))
-            {
-                return;
-            }
-
             // 确认回放时，只重跑有待确认项的工作表；其它工作表可能已先落库。
             // 同一文件内后续发现的相同项目/规格，直接保留已落库首条，避免反复弹确认框。
             if (IsSameFileConfirmationReplayConflict(context, projectConflict))
@@ -170,18 +158,6 @@ public sealed partial class DocumentImportAppService
                     normalizedSpecification,
                     normalizedAcceptance,
                     normalizedRemark);
-                if (await TryApplyPendingDecisionAsync(
-                        context,
-                        row,
-                        diffKey,
-                        MatchTypeSemantic,
-                        semanticMatch.ExistingSpec,
-                        semanticMatch,
-                        cancellationToken))
-                {
-                    return;
-                }
-
                 AddPendingDifference(
                     context,
                     row,
@@ -209,81 +185,6 @@ public sealed partial class DocumentImportAppService
         // 初始版本快照带 AcceptanceSpec 导航，加入 DbContext 会把新规格一并标记为 Added。
         // 待确认轮次也会 SaveChanges，因此快照必须推迟到真正提交 SpecsToInsert 时再创建。
     }
-
-    private async Task<bool> TryApplyPendingDecisionAsync(
-        ImportExecutionContext context,
-        ImportRowPayload row,
-        string diffKey,
-        string matchType,
-        AcceptanceSpec existingSpec,
-        ImportSemanticDuplicateMatch? semanticMatch,
-        CancellationToken cancellationToken)
-    {
-        if (context.ConfirmedDifferenceKeys.Contains(diffKey))
-        {
-            if (SkipIfAlreadyOverwritten(context, row, existingSpec))
-            {
-                return true;
-            }
-
-            var searchTextChanged =
-                NormalizeText(existingSpec.Project) != NormalizeText(row.Project) ||
-                NormalizeText(existingSpec.Specification) != NormalizeText(row.Specification);
-
-            await OverwriteAcceptanceSpecAsync(
-                existingSpec,
-                context.CustomerId,
-                context.ProcessId,
-                context.MachineModelId,
-                context.FileId,
-                row.Project,
-                row.Specification,
-                row.Acceptance,
-                row.Remark,
-                context.UserId,
-                cancellationToken);
-            await _specEmbeddingCacheService.RemoveSpecCachesAsync(existingSpec.Id);
-
-            if (searchTextChanged && !context.SkipSemanticDetection)
-            {
-                await context.DuplicateSession.RefreshCandidateAsync(existingSpec, cancellationToken);
-            }
-
-            context.OverwriteCount++;
-            return true;
-        }
-
-        if (context.PartiallyConfirmedDifferenceKeys.Contains(diffKey))
-        {
-            if (SkipIfAlreadyOverwritten(context, row, existingSpec))
-            {
-                return true;
-            }
-
-            await OverwriteAcceptanceAndRemarkAsync(
-                existingSpec,
-                context.CustomerId,
-                context.ProcessId,
-                context.MachineModelId,
-                context.FileId,
-                row.Acceptance,
-                row.Remark,
-                context.UserId,
-                cancellationToken);
-            await _specEmbeddingCacheService.RemoveSpecCachesAsync(existingSpec.Id);
-            context.OverwriteCount++;
-            return true;
-        }
-
-        if (context.SkippedDifferenceKeys.Contains(diffKey))
-        {
-            AddSkippedRow(context, row.RowIndex, GetSkippedMessage(matchType), row.RowValues);
-            return true;
-        }
-
-        return false;
-    }
-
 
     private async Task<bool> TryApplyExplicitPendingDecisionAsync(
         ImportExecutionContext context,

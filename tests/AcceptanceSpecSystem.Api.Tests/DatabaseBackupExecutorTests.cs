@@ -82,6 +82,42 @@ public sealed class DatabaseBackupExecutorTests
     }
 
     [Fact]
+    public async Task BackupAsync_WhenOnlyWarningsWithZeroExitCode_ShouldPublishBackup()
+    {
+        using var directory = new TemporaryDirectory();
+        var runner = new StubProcessRunner(async (output, cancellationToken) =>
+        {
+            await output.WriteAsync("CREATE TABLE test(id int);"u8.ToArray(), cancellationToken);
+            return new MySqlDumpProcessResult(
+                0,
+                "Warning: A partial dump from a server that has GTIDs will by default include the GTIDs of all transactions\n"
+                + "mysqldump: [Warning] Using a password on the command line interface can be insecure.");
+        });
+        var executor = CreateExecutor(runner);
+
+        var result = await executor.BackupAsync(CreateOptions(directory.Path), CancellationToken.None);
+
+        File.Exists(Path.Combine(directory.Path, result.FileName)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task BackupAsync_WhenWarningMixedWithErrorAndZeroExitCode_ShouldStillFail()
+    {
+        using var directory = new TemporaryDirectory();
+        var runner = new StubProcessRunner(async (output, cancellationToken) =>
+        {
+            await output.WriteAsync("partial"u8.ToArray(), cancellationToken);
+            return new MySqlDumpProcessResult(0, "Warning: GTID\nmysqldump: Error 1045: Access denied");
+        });
+        var executor = CreateExecutor(runner);
+
+        var action = () => executor.BackupAsync(CreateOptions(directory.Path), CancellationToken.None);
+
+        await action.Should().ThrowAsync<InvalidOperationException>().WithMessage("*Access denied*");
+        Directory.EnumerateFiles(directory.Path).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task BackupAsync_WhenProcessWritesStandardErrorWithZeroExitCode_ShouldFailClosed()
     {
         using var directory = new TemporaryDirectory();

@@ -1166,7 +1166,7 @@ test("内联 Excel 编辑器应按数据起始行上一行刷新单行表头且�
     "const firstValidationError"
   );
   const validationEnd = excelRegionEditorSource.indexOf(
-    "watch(firstValidationError"
+    "watch(blockingValidationError"
   );
   assert.ok(validationStart >= 0 && validationEnd > validationStart);
   const blockingValidationSource = excelRegionEditorSource.slice(
@@ -1180,7 +1180,20 @@ test("内联 Excel 编辑器应按数据起始行上一行刷新单行表头且�
   assert.doesNotMatch(
     blockingValidationSource,
     /headerLoading|headerErrors/,
-    "端点内容预览属于只读提示，加载中或读取失败都不应阻断确认"
+    "结构校验本身不依赖表头读取状态；读取失败不应阻断确认"
+  );
+  assert.match(
+    excelRegionEditorSource,
+    /const blockingValidationError = computed\([\s\S]*Object\.values\(headerLoading\)\.some\(Boolean\)[\s\S]*表头读取中/,
+    "表头读取中（旧表头尚未写回）时必须阻断确认，否则会学习到旧起始行的列名"
+  );
+  assert.doesNotMatch(
+    excelRegionEditorSource.slice(
+      excelRegionEditorSource.indexOf("const blockingValidationError"),
+      excelRegionEditorSource.indexOf("const firstValidationError")
+    ),
+    /headerErrors/,
+    "读取失败不阻断确认"
   );
   assert.match(
     excelRegionEditorSource,
