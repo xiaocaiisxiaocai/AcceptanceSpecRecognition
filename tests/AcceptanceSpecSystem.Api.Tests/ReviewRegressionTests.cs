@@ -1560,6 +1560,55 @@ public class ReviewRegressionTests
             "Embedding 缺失候选应通过统一缓存服务分批生成，避免单次远程调用承载全部候选");
     }
 
+    [Fact]
+    public void 批量回复会话变更_拿到锁后应丢弃本进程缓存并重读manifest()
+    {
+        var source = ReadFileText("src/AcceptanceSpecSystem.Application/Services/BatchReplySessionService.cs");
+        var start = source.IndexOf("Task<BatchReplySourceSession?> ExecuteSessionMutationAsync(", StringComparison.Ordinal);
+        var body = source[start..(start + 1200)];
+
+        body.IndexOf("AcquireSessionAsync", StringComparison.Ordinal)
+            .Should().BeLessThan(body.IndexOf("_memoryCache.Remove", StringComparison.Ordinal),
+                "必须先拿锁再丢弃缓存，否则另一实例在锁内写入的 manifest 会被陈旧快照覆盖");
+        body.IndexOf("_memoryCache.Remove", StringComparison.Ordinal)
+            .Should().BeLessThan(body.IndexOf("GetSession(", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void 上传文档快照缓存键_应包含物理文件长度与修改时间()
+    {
+        var source = ReadFileText("src/AcceptanceSpecSystem.Api/Services/UploadedDocumentSnapshotService.cs");
+
+        source.Should().Contain("LastWriteTimeUtc.Ticks", "多实例下源文件被另一实例改写后缓存键必须随之变化");
+    }
+
+    [Fact]
+    public void 批量回复ZIP_应写入临时文件流而不是MemoryStream的ToArray()
+    {
+        var source = ReadFileText("src/AcceptanceSpecSystem.Application/Services/BatchReplyAppService.Download.cs");
+
+        source.Should().NotContain("zipStream.ToArray()");
+        source.Should().Contain("FileOptions.DeleteOnClose");
+    }
+
+    [Fact]
+    public void 智能填充回放归档_记录落库失败时应回收归档文件()
+    {
+        var source = ReadFileText("src/AcceptanceSpecSystem.Application/Services/ExecutionHistoryAppService.cs");
+
+        source.Should().Contain("catch when (fullArchiveRelativePath != null)");
+        source.Should().Contain("TryDeleteArchiveAsync(fullArchiveRelativePath)");
+    }
+
+    [Fact]
+    public void Excel写回_应复用回滚快照而不是再读一遍源文件()
+    {
+        var source = ReadFileText("src/AcceptanceSpecSystem.Application/Services/MatchingWorkflowSupportService.Artifacts.cs");
+        var start = source.IndexOf("private async Task PersistExcelExecutionAsync(", StringComparison.Ordinal);
+
+        source[start..(start + 600)].Should().NotContain("ReadSourceFileContentAsync");
+    }
+
     private static string[] ReadFile(string relativePath)
     {
         var repositoryRoot = GetRepositoryRoot();

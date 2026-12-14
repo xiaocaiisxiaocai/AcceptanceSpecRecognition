@@ -263,6 +263,11 @@ public sealed class FilePersistenceCompensationTests
             byte[] content,
             CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
+        public Task<string> SaveFilledWordAsync(
+            string originalFileName,
+            Stream content,
+            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
         public Task<string> SaveSmartFillPlaybackArchiveAsync(
             string originalFileName,
             byte[] content,

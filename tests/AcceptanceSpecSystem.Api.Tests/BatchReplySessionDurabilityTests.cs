@@ -109,6 +109,8 @@ public sealed class BatchReplySessionDurabilityTests
             _inner.SaveUploadedExcelAsync(originalFileName, content, cancellationToken);
         public Task<string> SaveFilledWordAsync(string originalFileName, byte[] content, CancellationToken cancellationToken = default) =>
             _inner.SaveFilledWordAsync(originalFileName, content, cancellationToken);
+        public Task<string> SaveFilledWordAsync(string originalFileName, Stream content, CancellationToken cancellationToken = default) =>
+            _inner.SaveFilledWordAsync(originalFileName, content, cancellationToken);
         public Task<string> SaveSmartFillPlaybackArchiveAsync(string originalFileName, byte[] content, CancellationToken cancellationToken = default) =>
             _inner.SaveSmartFillPlaybackArchiveAsync(originalFileName, content, cancellationToken);
         public Task<string> SaveSmartFillResultArchiveAsync(string originalFileName, byte[] content, CancellationToken cancellationToken = default) =>

@@ -305,6 +305,8 @@ public sealed class FileCompareResourceBudgetTests
             throw new NotSupportedException();
         public Task<string> SaveFilledWordAsync(string originalFileName, byte[] content, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
+        public Task<string> SaveFilledWordAsync(string originalFileName, Stream content, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
         public Task<string> SaveSmartFillPlaybackArchiveAsync(string originalFileName, byte[] content, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
         public Task<string> SaveSmartFillResultArchiveAsync(string originalFileName, byte[] content, CancellationToken cancellationToken = default) =>

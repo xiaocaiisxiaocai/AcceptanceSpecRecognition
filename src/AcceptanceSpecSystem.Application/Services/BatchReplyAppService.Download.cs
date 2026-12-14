@@ -65,7 +65,15 @@ public sealed partial class BatchReplyAppService
             };
         }
 
-        using var zipStream = new MemoryStream();
+        // ZIP 直接写入"关闭即删除"的临时文件，再以流交给存储：
+        // 不再在内存里同时持有 ZIP 缓冲和 ToArray() 的完整副本。
+        await using var zipStream = new FileStream(
+            Path.Combine(Path.GetTempPath(), $"batch-reply-{Guid.NewGuid():N}.zip"),
+            FileMode.CreateNew,
+            FileAccess.ReadWrite,
+            FileShare.None,
+            bufferSize: 81920,
+            FileOptions.Asynchronous | FileOptions.DeleteOnClose);
         using (var archive = new ZipArchive(zipStream, ZipArchiveMode.Create, leaveOpen: true))
         {
             var usedEntryNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -85,7 +93,8 @@ public sealed partial class BatchReplyAppService
         }
 
         var downloadFileName = $"{baseName}_批量回复结果.zip";
-        var relativePathForZip = await _fileStorage.SaveFilledWordAsync(downloadFileName, zipStream.ToArray(), cancellationToken);
+        zipStream.Seek(0, SeekOrigin.Begin);
+        var relativePathForZip = await _fileStorage.SaveFilledWordAsync(downloadFileName, zipStream, cancellationToken);
         return new BatchReplyDownloadArtifact
         {
             TaskId = taskId,

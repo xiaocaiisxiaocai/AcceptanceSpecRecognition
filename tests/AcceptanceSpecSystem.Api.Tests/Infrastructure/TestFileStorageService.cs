@@ -26,6 +26,9 @@ public class TestFileStorageService : IFileStorageService
     public Task<string> SaveFilledWordAsync(string originalFileName, byte[] content, CancellationToken cancellationToken = default)
         => SaveAsync("uploads/filled-files", originalFileName, content, cancellationToken);
 
+    public Task<string> SaveFilledWordAsync(string originalFileName, Stream content, CancellationToken cancellationToken = default)
+        => SaveAsync("uploads/filled-files", originalFileName, content, cancellationToken);
+
     public Task<string> SaveSmartFillPlaybackArchiveAsync(string originalFileName, byte[] content, CancellationToken cancellationToken = default)
         => SaveAsync("uploads/execution-history/smart-fill", originalFileName, content, cancellationToken);
 

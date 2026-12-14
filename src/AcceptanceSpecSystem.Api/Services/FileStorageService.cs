@@ -62,6 +62,11 @@ public class FileStorageService : IFileStorageService
         return await SaveAsync("uploads/filled-files", originalFileName, content, cancellationToken);
     }
 
+    public async Task<string> SaveFilledWordAsync(string originalFileName, Stream content, CancellationToken cancellationToken = default)
+    {
+        return await SaveAsync("uploads/filled-files", originalFileName, content, cancellationToken);
+    }
+
     public async Task<string> SaveSmartFillPlaybackArchiveAsync(string originalFileName, byte[] content, CancellationToken cancellationToken = default)
     {
         return await SaveAsync("uploads/execution-history/smart-fill", originalFileName, content, cancellationToken);

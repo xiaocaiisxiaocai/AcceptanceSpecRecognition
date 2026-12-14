@@ -153,7 +153,7 @@ public sealed partial class MatchingWorkflowSupportService
                 specDict,
                 cancellationToken);
 
-            await PersistExcelExecutionAsync(wordFile, renderedContent, cancellationToken);
+            await PersistExcelExecutionAsync(wordFile, renderedContent, sourceSnapshot.Content, cancellationToken);
             await PersistDownloadArtifactAsync(
                 taskId,
                 persistedTaskResult,
