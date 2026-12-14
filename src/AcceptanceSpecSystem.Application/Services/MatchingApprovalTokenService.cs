@@ -261,7 +261,8 @@ public sealed class MatchingApprovalTokenService
                left.ExactMatchOnly == right.ExactMatchOnly &&
                left.FilterEmptySourceRows == right.FilterEmptySourceRows &&
                left.EnableLlmSemanticPriority == right.EnableLlmSemanticPriority &&
-               left.LlmSemanticRecallThreshold == right.LlmSemanticRecallThreshold;
+               left.LlmSemanticRecallThreshold == right.LlmSemanticRecallThreshold &&
+               left.EmbeddingSemanticAutoApplyThreshold == right.EmbeddingSemanticAutoApplyThreshold;
     }
 
     private static MatchingConfig CloneMatchingConfig(MatchingConfig config)
@@ -286,7 +287,8 @@ public sealed class MatchingApprovalTokenService
             ExactMatchOnly = config.ExactMatchOnly,
             FilterEmptySourceRows = config.FilterEmptySourceRows,
             EnableLlmSemanticPriority = config.EnableLlmSemanticPriority,
-            LlmSemanticRecallThreshold = config.LlmSemanticRecallThreshold
+            LlmSemanticRecallThreshold = config.LlmSemanticRecallThreshold,
+            EmbeddingSemanticAutoApplyThreshold = config.EmbeddingSemanticAutoApplyThreshold
         };
     }
 

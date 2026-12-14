@@ -120,11 +120,11 @@ public class EmbeddingCacheRepository : Repository<EmbeddingCache>, IEmbeddingCa
     /// </summary>
     /// <param name="beforeTime">过期时间阈值</param>
     /// <returns>删除的记录数</returns>
-    public async Task<int> DeleteExpiredAsync(DateTime beforeTime)
+    public async Task<int> DeleteExpiredAsync(DateTime beforeTime, CancellationToken cancellationToken = default)
     {
         return await _dbSet
             .Where(e => e.ExpiresAt != null && e.ExpiresAt < beforeTime)
-            .ExecuteDeleteAsync();
+            .ExecuteDeleteAsync(cancellationToken);
     }
 
     /// <summary>

@@ -189,12 +189,21 @@ public sealed class FileCompareAppService : IFileCompareAppService
             UploadedAt = DateTime.UtcNow,
             FileType = upload.FileType
         };
+        // 先解析、后入库：坏文件解析失败时不能留下永久的 WordFile 记录（后续同哈希上传会命中它）。
+        int tableCount;
+        try
+        {
+            tableCount = await CountTablesAsync(wordFile, cancellationToken);
+        }
+        catch
+        {
+            await _fileStorage.DeleteIfExistsAsync(filePath, CancellationToken.None);
+            throw;
+        }
+
         await _unitOfWork.WordFiles.AddAsync(wordFile, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
-        return ToUploadResponse(
-            wordFile,
-            await CountTablesAsync(wordFile, cancellationToken),
-            isDuplicate: false);
+        return ToUploadResponse(wordFile, tableCount, isDuplicate: false);
     }
 
     private async Task<int> CountTablesAsync(

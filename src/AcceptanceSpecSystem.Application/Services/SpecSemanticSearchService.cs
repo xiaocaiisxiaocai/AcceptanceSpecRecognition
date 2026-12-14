@@ -182,42 +182,6 @@ public sealed class SpecSemanticSearchService
             .ToList();
     }
 
-    private static IReadOnlyList<AcceptanceSpec> ApplyFilters(
-        IEnumerable<AcceptanceSpec> specs,
-        int? customerId,
-        int? processId,
-        int? machineModelId,
-        bool? processIdIsNull,
-        bool? machineModelIdIsNull)
-    {
-        var query = specs;
-
-        if (processId.HasValue)
-        {
-            query = query.Where(spec => spec.ProcessId == processId.Value);
-        }
-        else if (processIdIsNull == true)
-        {
-            query = query.Where(spec => spec.ProcessId == null);
-        }
-
-        if (machineModelId.HasValue)
-        {
-            query = query.Where(spec => spec.MachineModelId == machineModelId.Value);
-        }
-        else if (machineModelIdIsNull == true)
-        {
-            query = query.Where(spec => spec.MachineModelId == null);
-        }
-
-        if (customerId.HasValue)
-        {
-            query = query.Where(spec => spec.CustomerId == customerId.Value);
-        }
-
-        return query.ToList();
-    }
-
     private static string BuildSearchText(AcceptanceSpec spec)
     {
         return string.Join(

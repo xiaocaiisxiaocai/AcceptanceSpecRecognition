@@ -97,6 +97,27 @@ public sealed class OrgUnitAppService : IOrgUnitAppService
         CreateOrgUnitRequest request,
         CancellationToken cancellationToken = default)
     {
+        // 与 MoveAsync 使用同一级别的事务：读取上级路径与两次写入 Path 必须原子完成，
+        // 否则与并发 Move 交错时新节点会带着旧祖先的 Path。
+        await _unitOfWork.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+        try
+        {
+            var created = await CreateCoreAsync(companyId, request, cancellationToken);
+            await _unitOfWork.CommitTransactionAsync(cancellationToken);
+            return created;
+        }
+        catch
+        {
+            await TransactionRollbackHelper.TryRollbackAsync(_unitOfWork);
+            throw;
+        }
+    }
+
+    private async Task<OrgUnitDto> CreateCoreAsync(
+        int companyId,
+        CreateOrgUnitRequest request,
+        CancellationToken cancellationToken)
+    {
         if (!request.ParentId.HasValue)
             throw new ApplicationServiceException(400, "新增组织节点必须选择上级组织");
 

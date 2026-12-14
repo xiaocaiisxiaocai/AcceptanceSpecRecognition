@@ -158,14 +158,16 @@ public sealed class ProcessAppService
         if (process == null)
             return false;
 
-        var specCount = await _unitOfWork.AcceptanceSpecs.CountAsync(
-            spec => spec.ProcessId == id,
-            cancellationToken);
+        // 计数必须包含"隔离区"规格（全局过滤器会隐藏它们），否则外键拒绝时会给出误导性提示。
+        var specCount = await _unitOfWork.AcceptanceSpecs
+            .Query()
+            .IgnoreQueryFilters()
+            .CountAsync(spec => spec.ProcessId == id, cancellationToken);
         if (specCount > 0)
         {
             throw new ApplicationServiceException(
                 409,
-                $"该制程下还有 {specCount} 条关联验收规格，无法删除，请先清理关联数据");
+                $"该制程下还有 {specCount} 条关联验收规格（含隔离区），无法删除，请先清理关联数据");
         }
 
         _unitOfWork.Processes.Remove(process);
@@ -204,6 +206,7 @@ public sealed class ProcessAppService
             var processById = processes.ToDictionary(process => process.Id);
             var referenceCountById = await _unitOfWork.AcceptanceSpecs
                 .Query()
+                .IgnoreQueryFilters()
                 .Where(spec => spec.ProcessId.HasValue && normalizedIds.Contains(spec.ProcessId.Value))
                 .GroupBy(spec => spec.ProcessId!.Value)
                 .Select(group => new { Id = group.Key, Count = group.Count() })

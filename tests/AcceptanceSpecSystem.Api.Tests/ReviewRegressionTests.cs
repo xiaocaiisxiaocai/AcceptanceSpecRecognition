@@ -1293,7 +1293,7 @@ public class ReviewRegressionTests
         var content = ReadFileText("src/AcceptanceSpecSystem.Data/Repositories/EmbeddingCacheRepository.cs");
 
         content.Should().Contain("Where(e => e.ModelName == modelName)\n            .ExecuteDeleteAsync()", "按模型名批量删除应直接下推到数据库");
-        content.Should().Contain("Where(e => e.ExpiresAt != null && e.ExpiresAt < beforeTime)\n            .ExecuteDeleteAsync()", "过期缓存清理应直接下推到数据库");
+        content.Should().Contain("Where(e => e.ExpiresAt != null && e.ExpiresAt < beforeTime)\n            .ExecuteDeleteAsync(cancellationToken)", "过期缓存清理应直接下推到数据库并透传取消令牌");
         content.Should().Contain("Where(e => e.ModelName == modelName && e.ModelVersion != modelVersion)\n            .ExecuteDeleteAsync()", "按模型版本批量失效应直接下推到数据库");
     }
 

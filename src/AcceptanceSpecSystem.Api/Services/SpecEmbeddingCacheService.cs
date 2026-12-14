@@ -135,9 +135,20 @@ public sealed class SpecEmbeddingCacheService : IEmbeddingCacheWarmupExecutor, I
 
     public async Task RemoveSpecCachesAsync(IEnumerable<int> specIds)
     {
-        foreach (var specId in specIds.Where(id => id > 0).Distinct())
+        var distinctIds = specIds.Where(id => id > 0).Distinct().ToList();
+        if (distinctIds.Count == 0)
         {
-            await RemoveSpecCachesAsync(specId);
+            return;
+        }
+
+        // 一次查询取回所有相关缓存，避免批量删除规格时按 Id 逐条查询（N+1）。
+        var caches = await _unitOfWork.EmbeddingCaches
+            .Query(asNoTracking: false)
+            .Where(cache => distinctIds.Contains(cache.SpecId))
+            .ToListAsync();
+        if (caches.Count > 0)
+        {
+            _unitOfWork.EmbeddingCaches.RemoveRange(caches);
         }
     }
 

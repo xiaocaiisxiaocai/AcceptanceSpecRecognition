@@ -10,7 +10,6 @@ const persistedDateTimeViews = [
   "views/base-data/customers/index.vue",
   "views/base-data/machine-models/index.vue",
   "views/base-data/processes/index.vue",
-  "views/base-data/specs/components/SpecDuplicateDialog.vue",
   "views/base-data/specs/components/SpecSemanticSearchDialog.vue",
   "views/base-data/specs/components/SpecTable.vue",
   "views/config/database-backup/index.vue",

@@ -31,14 +31,17 @@ public sealed partial class MatchingWorkflowSupportService
         var execution = InFlightFillExecutions.GetOrAdd(
             inFlightKey,
             _ => new Lazy<Task<MatchingOperationResult<ExecuteFillResponse>>>(
-                () => ExecuteFillWithFileLockAsync(user, request, cancellationToken),
+                // 合并后的共享任务不能绑定首个调用者的取消令牌：首个请求断开会取消任务，
+                // 让随后用同一幂等键重试的请求在自己未取消的情况下也失败。
+                // 每个调用方改为通过 WaitAsync 用各自的令牌等待。
+                () => ExecuteFillWithFileLockAsync(user, request, CancellationToken.None),
                 // 相同幂等请求先合并，再由文件锁与其它逻辑请求串行写回同一工作簿。
                 LazyThreadSafetyMode.ExecutionAndPublication));
         try
         {
             // 同一进程内完全相同的幂等键共享同一任务，第二个请求不会进入写回、
             // 快照和历史持久化路径，因此也不会暴露数据库唯一键冲突为 500。
-            return await execution.Value;
+            return await execution.Value.WaitAsync(cancellationToken);
         }
         catch (MatchingApiException originalException) when (originalException.Code >= 500)
         {

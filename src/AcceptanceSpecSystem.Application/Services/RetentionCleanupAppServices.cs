@@ -72,6 +72,6 @@ public sealed class EmbeddingCacheRetentionAppService : IEmbeddingCacheRetention
     public Task<int> DeleteExpiredAsync(DateTime beforeTime, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        return _unitOfWork.EmbeddingCaches.DeleteExpiredAsync(beforeTime);
+        return _unitOfWork.EmbeddingCaches.DeleteExpiredAsync(beforeTime, cancellationToken);
     }
 }

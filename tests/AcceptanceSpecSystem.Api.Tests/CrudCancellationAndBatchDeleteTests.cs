@@ -314,6 +314,42 @@ public sealed class CrudCancellationAndBatchDeleteTests : IClassFixture<ApiWebAp
     [InlineData("customer")]
     [InlineData("process")]
     [InlineData("machine-model")]
+    public async Task 主数据仅剩隔离区规格时删除应明确提示关联规格而不是误报并发新增(string resource)
+    {
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var fixture = await SeedMixedBatchAsync(scope.ServiceProvider, resource);
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        // 把唯一的关联规格放入隔离区：全局过滤器会让普通计数看不到它。
+        var referencedSpecs = await db.AcceptanceSpecs
+            .IgnoreQueryFilters()
+            .Where(spec => resource == "customer"
+                ? spec.CustomerId == fixture.ReferencedId
+                : resource == "process"
+                    ? spec.ProcessId == fixture.ReferencedId
+                    : spec.MachineModelId == fixture.ReferencedId)
+            .ToListAsync();
+        referencedSpecs.Should().NotBeEmpty();
+        referencedSpecs.ForEach(spec => spec.CleanupStatus = AcceptanceSpecCleanupStatus.Quarantined);
+        await db.SaveChangesAsync();
+
+        Func<Task> act = resource switch
+        {
+            "customer" => () => scope.ServiceProvider.GetRequiredService<CustomerAppService>()
+                .DeleteAsync(fixture.ReferencedId),
+            "process" => () => scope.ServiceProvider.GetRequiredService<ProcessAppService>()
+                .DeleteAsync(fixture.ReferencedId),
+            _ => () => scope.ServiceProvider.GetRequiredService<MachineModelAppService>()
+                .DeleteAsync(fixture.ReferencedId)
+        };
+
+        var exception = await act.Should().ThrowAsync<ApplicationServiceException>();
+        exception.Which.Message.Should().Contain("关联验收规格").And.Contain("隔离区");
+    }
+
+    [Theory]
+    [InlineData("customer")]
+    [InlineData("process")]
+    [InlineData("machine-model")]
     public async Task 三类主数据批删未知数据库错误应回滚并原样抛出(string resource)
     {
         await using var scope = _factory.Services.CreateAsyncScope();

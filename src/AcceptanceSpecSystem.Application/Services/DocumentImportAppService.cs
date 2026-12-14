@@ -183,6 +183,13 @@ public sealed partial class DocumentImportAppService : IDocumentImportAppService
                 throw;
             }
 
+            ValidateMappedColumnsWithinTable(
+                tableData,
+                request.Mapping.ProjectColumn,
+                request.Mapping.SpecificationColumn,
+                request.Mapping.AcceptanceColumn,
+                request.Mapping.RemarkColumn);
+
             ValidateSpecificationOnlyColumnHealth(
                 tableData,
                 request.Mapping.ProjectColumn,

@@ -72,6 +72,35 @@ public sealed partial class DocumentImportAppService
         }
     }
 
+    /// <summary>
+    /// 与 Excel 端一致：Word 映射列号不得超出表格实际列数，否则整列会被静默读成空值。
+    /// </summary>
+    private static void ValidateMappedColumnsWithinTable(
+        TableData tableData,
+        int? projectColumn,
+        int? specificationColumn,
+        int? acceptanceColumn,
+        int? remarkColumn)
+    {
+        var columns = new (string Name, int? Index)[]
+        {
+            ("ProjectColumn", projectColumn),
+            ("SpecificationColumn", specificationColumn),
+            ("AcceptanceColumn", acceptanceColumn),
+            ("RemarkColumn", remarkColumn)
+        };
+
+        foreach (var (name, index) in columns)
+        {
+            if (index.HasValue && (index.Value < 0 || index.Value >= tableData.ColumnCount))
+            {
+                throw new ApplicationServiceException(
+                    400,
+                    $"列号越界：{name}，表格共 {tableData.ColumnCount} 列");
+            }
+        }
+    }
+
     private static bool ShouldBackfillProjectFromSpecification(
         bool isSpecificationOnly,
         int? projectColumn)

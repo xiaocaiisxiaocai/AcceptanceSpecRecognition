@@ -133,7 +133,8 @@ public sealed class EmbeddingCacheWarmupManager
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "向量缓存预热失败");
-            return Finish(startedAt, succeeded: false, error: ex.Message);
+            // 原始异常可能包含外部 AI 服务返回的正文或 endpoint，不得进入面向管理端的状态；详情仅写日志。
+            return Finish(startedAt, succeeded: false, error: "向量缓存预热失败，请查看服务端日志。");
         }
     }
 
